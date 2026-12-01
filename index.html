@@ -36,6 +36,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1b2a24;font-family:Ge
 <label><input type="checkbox" id="bu" checked> Live WRTA buses <span id="bc"></span></label>
 <label><input type="checkbox" id="br"> Bus routes</label>
 <label><input type="checkbox" id="pl" checked> Live planes <span id="pc"></span></label>
+<label><input type="checkbox" id="sg"> Traffic light dots</label>
 <label><input type="checkbox" id="rd"> Show streets</label>
 <label><input type="checkbox" id="pk" checked> Tap a building or lot for property info</label>
 </div></div>
@@ -309,7 +310,7 @@ function frame(t){const dt=Math.min(.1,(t-last)/1000);last=t;
  if(traffic){while(cars.length<target())cars.push(spawn());if(cars.length>target()+5)cars.pop();
   const night=document.getElementById('lt').checked&&sunAlt<-4;
   for(const c of cars){const r=roads[c.ri];let stop=false;const [x,y,a]=at(r,c.d);
-   for(const s of sigs){const dx=s.p[0]-x,dy=s.p[1]-y,dist=Math.hypot(dx,dy);if(dist<6*PXM&&dist>1.5*PXM){const ahead=(dx*Math.cos(a)+dy*Math.sin(a))*c.dir>0;if(ahead&&red(s,t,a)){stop=true;break}}}
+   if(document.getElementById('sg').checked)for(const s of sigs){const dx=s.p[0]-x,dy=s.p[1]-y,dist=Math.hypot(dx,dy);if(dist<6*PXM&&dist>1.5*PXM){const ahead=(dx*Math.cos(a)+dy*Math.sin(a))*c.dir>0;if(ahead&&red(s,t,a)){stop=true;break}}}
    for(const o2 of cars){if(o2===c||o2.ri!==c.ri||o2.dir!==c.dir)continue;const gap=(o2.d-c.d)*c.dir;if(gap>0&&gap<c.len+2*PXM){stop=true;break}}
    if(!c.nx)pickNext(c);const toEnd=c.dir>0?r.L-c.d:c.d;let lim=c.max;
    if(c.nx.turn>0.6&&toEnd<25*PXM)lim=Math.min(lim,(c.nx.turn>1.2?4.5:7)*PXM); // slow down for turns
