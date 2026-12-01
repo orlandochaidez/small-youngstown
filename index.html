@@ -14,10 +14,10 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1b2a24;font-family:Ge
 .card label{font:12px -apple-system,sans-serif;display:block;margin-top:6px}
 .compass{position:fixed;right:14px;top:14px;z-index:5;width:84px;text-align:center;font:600 10px -apple-system,sans-serif;color:#23201c;pointer-events:none}.compass svg{filter:drop-shadow(0 2px 6px rgba(0,0,0,.35))}.compass div{margin-top:2px;background:rgba(245,240,228,.85);border-radius:3px;padding:1px 4px;display:inline-block}
 @media(max-width:640px){.compass{top:auto;bottom:46px;right:8px;width:64px}.compass svg{width:64px;height:64px}.compass div{display:none}}
-.pc{position:fixed;left:16px;bottom:34px;z-index:6;background:rgba(245,240,228,.97);color:#23201c;padding:12px 14px 10px;border-radius:6px;box-shadow:0 2px 14px rgba(0,0,0,.35);width:290px;max-width:calc(100vw - 32px);font:13px -apple-system,sans-serif;display:none}
+.pc{position:fixed;left:16px;bottom:34px;z-index:6;background:rgba(245,240,228,.97);color:#23201c;padding:12px 14px 10px;border-radius:6px;box-shadow:0 2px 14px rgba(0,0,0,.35);width:300px;max-width:calc(100vw - 32px);max-height:calc(100vh - 120px);overflow:auto;font:13px -apple-system,sans-serif;display:none}.pc h3{font:600 11px -apple-system,sans-serif;text-transform:uppercase;letter-spacing:.05em;color:#6b6458;margin:10px 0 3px}.pc .est{font-size:18px;font-weight:700}.pc .cmp td{font-size:12px}
 .pc h2{font:600 16px Georgia,serif;margin:0 22px 2px 0}.pc .x{position:absolute;right:8px;top:6px;border:0;background:none;font-size:18px;cursor:pointer;color:#555}.pc .sub{color:#6b6458;font-size:12px;margin-bottom:8px}
 .pc table{width:100%;border-collapse:collapse}.pc td{padding:2px 0;vertical-align:top}.pc td:first-child{color:#6b6458;width:42%}.pc .tag{display:inline-block;background:#c8372d;color:#fff;border-radius:3px;padding:1px 6px;font-size:11px;font-weight:600;margin:4px 4px 0 0}.pc .tag.g{background:#4f7a3a}.tag.o{background:#e8701a}.vnav{display:flex;justify-content:space-between;align-items:center;margin-top:8px;padding-top:8px;border-top:1px solid rgba(0,0,0,.1);font-size:12px;color:#6b6458}.vnav button{border:0;background:#e8701a;color:#fff;border-radius:4px;padding:5px 10px;font:600 12px -apple-system,sans-serif;cursor:pointer}.pc a{color:#23201c}
-@media(max-width:640px){.pc{left:8px;right:8px;bottom:8px;width:auto}}
+@media(max-width:640px){.pc{left:8px;right:8px;bottom:8px;width:auto;max-height:58vh}}
 .srch{position:fixed;top:16px;left:50%;transform:translateX(-50%);width:320px;z-index:7;font:14px -apple-system,sans-serif}
 .srch input{width:100%;box-sizing:border-box;padding:9px 12px 9px 32px;border:0;border-radius:6px;background:rgba(245,240,228,.96) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%236b6458' stroke-width='2'%3E%3Ccircle cx='7' cy='7' r='5'/%3E%3Cpath d='M11 11l4 4'/%3E%3C/svg%3E") no-repeat 10px center;box-shadow:0 2px 12px rgba(0,0,0,.3);font-size:16px;color:#23201c;outline:none}
 .srch ul{list-style:none;margin:4px 0 0;padding:0;background:rgba(245,240,228,.98);border-radius:6px;box-shadow:0 2px 12px rgba(0,0,0,.3);max-height:50vh;overflow:auto}
@@ -185,7 +185,8 @@ async function pickAt(ix,iy,ground){const id=++pcReq;let above=0,hit=null;
    '<tr><td>Lot size</td><td>'+(a.ACRES||0).toFixed(3)+' acres ('+Math.round((a.ACRES||0)*43560).toLocaleString('en-US')+' sq ft)</td></tr>'+
    (sale?'<tr><td>Last sale</td><td>'+sale+(a.SALEAMOUNT?' · '+$(a.SALEAMOUNT):' · $0 transfer')+'</td></tr>':'')+
    (a.MAIL_ADDRESS&&a.MAIL_ADDRESS.trim()!==addr?'<tr><td>Owner mails to</td><td>'+a.MAIL_ADDRESS.trim().replace(/\s*,\s*/g,', ')+'</td></tr>':'')+
-   '</table><div id="pctags">'+(a.HOMESTEAD==='Y'?'<span class="tag g">Owner-occupied (homestead)</span>':'')+'</div><div class="sub" style="margin-top:6px"><a href="'+maps+'" target="_blank" rel="noopener">Open in Google Maps</a></div>';
+   '</table><div id="pcx"></div><div id="pctags">'+(a.HOMESTEAD==='Y'?'<span class="tag g">Owner-occupied (homestead)</span>':'')+'</div><div class="sub" style="margin-top:6px"><a href="'+maps+'" target="_blank" rel="noopener">Open in Google Maps</a> · <a href="https://auditor.mahoningcountyoh.gov/Parcel?Parcel='+encodeURIComponent(a.PARCEL_ID)+'" target="_blank" rel="noopener">County auditor (all sales)</a></div>';
+  enrich(a,f,id);
   // tax delinquency check (county land bank layer)
   fetch(CAD+'LANDBANK_DELINQUENT_PROPERTIES/MapServer/0/query?f=json&returnGeometry=false&outFields=PARCEL_ID&where='+encodeURIComponent("PARCEL_ID='"+a.PARCEL_ID+"'")).then(r=>r.json()).then(d=>{
    if(id===pcReq&&d.features&&d.features.length){const t=document.getElementById('pctags');if(t)t.insertAdjacentHTML('afterbegin','<span class="tag">Tax delinquent</span>')}}).catch(()=>{});
@@ -229,6 +230,42 @@ function drawVac(zoom){if(!VAC||!document.getElementById('vb').checked)return;co
  if(zoom<0.25){cx.fillStyle='#ff7a1a';cx.strokeStyle='rgba(40,20,0,.8)';cx.lineWidth=1.2*k;const R=3.5*k;cx.beginPath();for(const r of VAC){cx.moveTo(r.p[0]+R,r.p[1]);cx.arc(r.p[0],r.p[1],R,0,7)}cx.fill();cx.stroke()}
  else{cx.fillStyle='rgba(255,122,26,.28)';cx.strokeStyle='#ff7a1a';cx.lineWidth=2.5*k;cx.setLineDash([6*k,4*k]);cx.beginPath();for(const r of VAC)for(const g of r.rings)g.forEach((q,i)=>i?cx.lineTo(q[0],q[1]):cx.moveTo(q[0],q[1]));cx.fill('evenodd');cx.stroke()}
  cx.restore()}
+
+// ---- extra public data on the property card: city RPIS (tax, year built, size), county value history, comps-based estimate ----
+const RPIS='https://services7.arcgis.com/BdxVWim3RqQp6zGH/arcgis/rest/services/Youngstown_Cadastral_Layer/FeatureServer/0/query';
+const k$=n=>n>=1e6?'$'+(n/1e6).toFixed(n>=1e7?0:1)+'M':n>=1e4?'$'+Math.round(n/1e3)+'k':$(n);
+const med=a=>{a=a.slice().sort((x,y)=>x-y);const m=a.length>>1;return a.length%2?a[m]:(a[m-1]+a[m])/2};
+const pct=(a,q)=>{a=a.slice().sort((x,y)=>x-y);return a[Math.min(a.length-1,Math.max(0,Math.round(q*(a.length-1))))]};
+const qs=o=>Object.entries(o).map(([k,v])=>k+'='+encodeURIComponent(v)).join('&');
+async function enrich(a,f,id){const box=()=>id===pcReq?document.getElementById('pcx'):null;const R=f.geometry.rings[0];let la=0,lo=0;R.forEach(([x,y])=>{lo+=x;la+=y});la/=R.length;lo/=R.length;
+ const [ri,hist]=await Promise.all([
+  fetch(RPIS+'?'+qs({f:'json',where:"ParcelID='"+a.PARCEL_ID+"'",outFields:'AnnualTax,TaxesPaid,Delinquent,YearBuilt1,StructureSqFeet,Neighborhood,Zoning,Reduction25',returnGeometry:'false'})).then(r=>r.json()).then(j=>(j.features&&j.features[0]||{}).attributes||null).catch(()=>null),
+  fetch(CAD+'PUBLIC_WEBSITE_CADASTRAL/MapServer/38/query?'+qs({f:'json',where:"mpropertynumber='"+a.PARCEL_ID+"'",outFields:'LandTYear,LandASsessment,ImprASsessment',orderByFields:'LandTYear'})).then(r=>r.json()).then(j=>(j.features||[]).map(x=>x.attributes)).catch(()=>[])]);
+ let h='';const row=(k,v)=>'<tr><td>'+k+'</td><td>'+v+'</td></tr>';
+ if(ri){const yb=ri.YearBuilt1>1700?ri.YearBuilt1:0,sf=ri.StructureSqFeet||0;
+  if(yb||sf)h+=row('Building',[sf?sf.toLocaleString('en-US')+' sq ft':'',yb?'built '+yb:''].filter(Boolean).join(' · '));
+  if(ri.Neighborhood||ri.Zoning)h+=row('Area',esc([ri.Neighborhood,ri.Zoning].filter(Boolean).join(' · ')));
+  if(ri.AnnualTax>0)h+=row('Property tax','<b>'+$(ri.AnnualTax)+'/yr</b>'+(a.TOTALMARKET>0?' <span class="sub">('+(ri.AnnualTax/a.TOTALMARKET*100).toFixed(1)+'% of value)</span>':''));
+  if(ri.Delinquent>0)h+=row('Back taxes owed','<b style="color:#c8372d">'+$(ri.Delinquent)+'</b>')}
+ const hy={};for(const x of hist){const v=(+x.LandASsessment+ +x.ImprASsessment)/.35;if(v>0)hy[x.LandTYear]=v}const hv=[];let last='';for(const y of Object.keys(hy).sort()){const t=k$(hy[y]);if(t!==last){hv.push(y+' '+t);last=t}}
+ if(hv.length){hv.push('now '+k$(a.TOTALMARKET||0));h+=row('Value history','<span class="sub" style="color:#23201c">'+hv.slice(-5).join(' → ')+'</span>')}
+ if(h&&box())box().innerHTML='<table>'+h+'</table>';
+ // estimate from recent nearby sales of the same kind of property
+ const lu=String(a.LANDUSE||''),res=/^5[1-5]\d$/.test(lu);if(!res||!(a.MARKETIMPR>0))return;
+ const since=new Date(Date.now()-730*864e5).toISOString().slice(0,10);let comps=[];
+ for(const dist of [700,1400,2500]){const j=await fetch(CAD+'PUBLIC_WEBSITE_CADASTRAL/MapServer/2/query?'+qs({f:'json',where:"SALEDATE >= date '"+since+"' AND SALEAMOUNT >= 10000 AND LANDUSE = '"+lu+"' AND PARCEL_ID <> '"+a.PARCEL_ID+"'",
+   geometry:lo.toFixed(6)+','+la.toFixed(6),geometryType:'esriGeometryPoint',inSR:4326,distance:dist,units:'esriSRUnit_Meter',spatialRel:'esriSpatialRelIntersects',outFields:'PARCEL_ID,MVP_ADDRESS,SALEAMOUNT,SALEDATE,TOTALMARKET',returnGeometry:'true',outSR:4326,geometryPrecision:5})).then(r=>r.json()).catch(()=>({}));
+  if(id!==pcReq)return;const F=(j.features||[]).map(x=>{const g=x.geometry.rings[0][0];return{...x.attributes,d:Math.hypot((g[0]-lo)*84000,(g[1]-la)*111000)}});
+  const dup={};F.forEach(c=>{const k=c.SALEDATE+'|'+c.SALEAMOUNT;dup[k]=(dup[k]||0)+1});
+  comps=F.filter(c=>dup[c.SALEDATE+'|'+c.SALEAMOUNT]===1&&c.TOTALMARKET>0&&c.SALEAMOUNT/c.TOTALMARKET>=.4&&c.SALEAMOUNT/c.TOTALMARKET<=5);if(comps.length>=6)break}
+ if(comps.length<4||!box())return;
+ let sfm=null;try{const ids=comps.slice(0,60).map(c=>"'"+c.PARCEL_ID+"'").join(',');const j=await (await fetch(RPIS+'?'+qs({f:'json',where:'ParcelID IN ('+ids+')',outFields:'ParcelID,StructureSqFeet',returnGeometry:'false'}))).json();
+  const S={};(j.features||[]).forEach(x=>{if(x.attributes.StructureSqFeet>300)S[x.attributes.ParcelID]=x.attributes.StructureSqFeet});const pp=comps.filter(c=>S[c.PARCEL_ID]).map(c=>c.SALEAMOUNT/S[c.PARCEL_ID]);
+  if(pp.length>=4&&ri&&ri.StructureSqFeet>300)sfm=med(pp)*ri.StructureSqFeet}catch(e){}
+ if(id!==pcReq||!box())return;const rat=comps.map(c=>c.SALEAMOUNT/c.TOTALMARKET),m=med(rat);let est=m*a.TOTALMARKET;if(sfm)est=(est+sfm)/2;
+ const lo_=est*pct(rat,.25)/m,hi_=est*pct(rat,.75)/m,r5=x=>Math.round(x/500)*500;
+ const near=comps.slice().sort((x,y)=>x.d-y.d).slice(0,3).map(c=>'<tr><td>'+esc(c.MVP_ADDRESS.trim().replace(/\b(\w)(\w*)/g,(_,x,y)=>x+y.toLowerCase()))+'</td><td>'+$(c.SALEAMOUNT)+' · '+new Date(c.SALEDATE).toLocaleDateString('en-US',{timeZone:'UTC',month:'short',year:'numeric'})+'</td></tr>').join('');
+ box().insertAdjacentHTML('beforeend','<h3>Estimated value</h3><div><span class="est">'+$(r5(est))+'</span> <span class="sub">range '+$(r5(lo_))+'–'+$(r5(hi_))+'</span></div><div class="sub">From '+comps.length+' sales of similar homes nearby in the last 2 years'+(VAC&&VACid.has(a.PARCEL_ID)?'. It\'s on the vacant list, so condition could pull it lower':'')+'. Rough guide, not an appraisal.</div><h3>Recent sales nearby</h3><table class="cmp">'+near+'</table>')}
 function closePC(){pcReq++;parcel=null;document.getElementById('pcard').style.display='none'}
 v.addHandler('canvas-click',e=>{if(!e.quick||!document.getElementById('pk').checked)return;const ip=v.viewport.viewerElementToImageCoordinates(e.position);
  if(ip.x<0||ip.y<0||ip.x>D.W||ip.y>D.H)return;loadSnow(()=>pickAt(ip.x,ip.y))});
