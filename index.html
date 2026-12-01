@@ -13,7 +13,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1b2a24;font-family:Ge
 </style></head><body>
 <div id="map"></div><div id="tint"></div><canvas id="fx"></canvas>
 <div class="card"><h1>Small Youngstown</h1>
-<p>Downtown Youngstown, about 1.8 km around Central Square, from Google's 3D city at a 45° angle. Not illustrated yet.</p>
+<p>Downtown Youngstown, about 3.4 km across, from Wick Park to the South Side, from Google's 3D city at a 45° angle. Not illustrated yet.</p>
 <p id="wx">Loading weather…</p>
 <label><input type="checkbox" id="tr" checked> Simulated traffic</label>
 <label><input type="checkbox" id="lt" checked> Real light &amp; weather</label>
@@ -42,7 +42,7 @@ function hourFactor(){const h=new Date().toLocaleString('en-US',{timeZone:'Ameri
 const cars=[];
 function spawn(){const ri=pool[Math.random()*pool.length|0],r=roads[ri];const fwd=r.o?1:(Math.random()<.5?1:-1);
  return{ri,dir:fwd,d:Math.random()*r.L,sp:0,max:(r.k.match(/primary|trunk/)?13:9)*PXM*(0.85+Math.random()*.3),c:COLORS[Math.random()*COLORS.length|0],len:(4.3+Math.random()*1.2)*PXM,big:Math.random()<.06}}
-function target(){return Math.round(70*(D.W*D.H)/(5120*5120)*hourFactor())}
+function target(){return Math.round(Math.min(600,70*(D.W*D.H)/(5120*5120))*hourFactor())}
 function nextRoad(c){const r=roads[c.ri];const endN=c.dir>0?r.ids[r.ids.length-1]:r.ids[0];const opts=(byNode[endN]||[]).filter(i=>i!==c.ri);
  if(!opts.length){if(r.o){Object.assign(c,spawn());return}c.dir*=-1;return}
  const ni=opts[Math.random()*opts.length|0],n=roads[ni];const startHere=n.ids[0]===endN;
