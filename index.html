@@ -9,6 +9,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1b2a24;font-family:Ge
 #tint{position:fixed;inset:0;pointer-events:none;z-index:1;mix-blend-mode:multiply;transition:background 2s}
 .card{position:fixed;left:16px;top:16px;z-index:5;background:rgba(245,240,228,.94);color:#23201c;padding:12px 14px;border-radius:6px;box-shadow:0 2px 12px rgba(0,0,0,.3);max-width:260px}
 .card h1{font-size:22px;margin:0 0 4px;font-weight:500}.card p{margin:2px 0;font:12px/1.4 -apple-system,sans-serif;color:#5b5348}
+.card h1{display:flex;align-items:center;gap:8px}.card .ham{display:none;font-size:16px}.card .cx{margin-left:auto;border:0;background:none;font-size:20px;line-height:1;color:#6b6458;cursor:pointer;padding:0 0 0 8px}
+.card.min{padding:8px 12px;cursor:pointer}.card.min #cardb,.card.min .cx{display:none}.card.min .ham{display:inline}.card.min h1{font-size:16px;margin:0}
 .card label{font:12px -apple-system,sans-serif;display:block;margin-top:6px}
 .compass{position:fixed;right:14px;top:14px;z-index:5;width:84px;text-align:center;font:600 10px -apple-system,sans-serif;color:#23201c;pointer-events:none}.compass svg{filter:drop-shadow(0 2px 6px rgba(0,0,0,.35))}.compass div{margin-top:2px;background:rgba(245,240,228,.85);border-radius:3px;padding:1px 4px;display:inline-block}
 @media(max-width:640px){.compass{top:auto;bottom:46px;right:8px;width:64px}.compass svg{width:64px;height:64px}.compass div{display:none}}
@@ -19,7 +21,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1b2a24;font-family:Ge
 .credit{position:fixed;right:8px;bottom:8px;z-index:5;background:rgba(245,240,228,.85);font:10px -apple-system,sans-serif;padding:3px 5px}
 </style></head><body>
 <div id="map"></div><div id="tint"></div><canvas id="fx"></canvas>
-<div class="card"><h1>Small Youngstown</h1>
+<div class="card" id="card"><h1 id="cardh"><span class="ham">☰</span>Small Youngstown<button class="cx" id="cardx" aria-label="Hide menu">×</button></h1><div id="cardb">
 <p>Downtown Youngstown, about 7 km across, from the west side city line and Mill Creek Park to downtown and the South Side, from Google's 3D city at a 45° angle. Not illustrated yet.</p>
 <p id="wx">Loading weather…</p>
 <label><input type="checkbox" id="tr" checked> Simulated traffic</label>
@@ -31,7 +33,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1b2a24;font-family:Ge
 <label><input type="checkbox" id="pl" checked> Live planes <span id="pc"></span></label>
 <label><input type="checkbox" id="rd"> Show streets</label>
 <label><input type="checkbox" id="pk" checked> Tap a building or lot for property info</label>
-</div>
+</div></div>
 <div class="compass" id="cmp"><svg width="84" height="84" viewBox="-50 -50 100 100"><g id="cmpr">
 <circle r="46" fill="rgba(245,240,228,.94)" stroke="#23201c" stroke-width="1.5"/><circle r="38" fill="none" stroke="#23201c" stroke-opacity=".25"/>
 <g stroke="#23201c" stroke-width="1.2"><line x1="0" y1="-46" x2="0" y2="-38" transform="rotate(0)"/><line x1="0" y1="-46" x2="0" y2="-41" transform="rotate(30)"/><line x1="0" y1="-46" x2="0" y2="-41" transform="rotate(60)"/><line x1="0" y1="-46" x2="0" y2="-38" transform="rotate(90)"/><line x1="0" y1="-46" x2="0" y2="-41" transform="rotate(120)"/><line x1="0" y1="-46" x2="0" y2="-41" transform="rotate(150)"/><line x1="0" y1="-46" x2="0" y2="-38" transform="rotate(180)"/><line x1="0" y1="-46" x2="0" y2="-41" transform="rotate(210)"/><line x1="0" y1="-46" x2="0" y2="-41" transform="rotate(240)"/><line x1="0" y1="-46" x2="0" y2="-38" transform="rotate(270)"/><line x1="0" y1="-46" x2="0" y2="-41" transform="rotate(300)"/><line x1="0" y1="-46" x2="0" y2="-41" transform="rotate(330)"/></g>
@@ -41,6 +43,10 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1b2a24;font-family:Ge
 <div class="pc" id="pcard"></div>
 <div class="credit">Map data ©Google · © OpenStreetMap contributors · Weather Open-Meteo · Buses WRTA · Parcels Mahoning County · Planes adsb.lol</div>
 <script>
+(()=>{const c=document.getElementById('card'),saved=localStorage.getItem('sy-menu');if(saved?saved==='min':innerWidth<=640)c.classList.add('min');
+ document.getElementById('cardx').onclick=e=>{e.stopPropagation();c.classList.add('min');localStorage.setItem('sy-menu','min')};
+ c.addEventListener('click',()=>{if(c.classList.contains('min')){c.classList.remove('min');localStorage.setItem('sy-menu','open')}})})();
+
 const D=window.YT;
 const v=OpenSeadragon({id:'map',prefixUrl:'https://cdnjs.cloudflare.com/ajax/libs/openseadragon/5.0.1/images/',showNavigationControl:false,gestureSettingsMouse:{clickToZoom:false},
  tileSources:'map/patch.dzi',maxZoomPixelRatio:2,visibilityRatio:0.6,constrainDuringPan:true,animationTime:0.8});
