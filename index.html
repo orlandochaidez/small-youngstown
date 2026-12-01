@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Small Youngstown · test patch</title>
+<title>Small Youngstown</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/openseadragon/5.0.1/openseadragon.min.js"></script>
 <script src="data.js"></script>
 <style>
@@ -13,7 +13,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1b2a24;font-family:Ge
 </style></head><body>
 <div id="map"></div><div id="tint"></div><canvas id="fx"></canvas>
 <div class="card"><h1>Small Youngstown</h1>
-<p>Test patch: 800 m around Central Square, from Google's 3D city at a 45° angle. Not illustrated yet.</p>
+<p>Downtown Youngstown, about 1.8 km around Central Square, from Google's 3D city at a 45° angle. Not illustrated yet.</p>
 <p id="wx">Loading weather…</p>
 <label><input type="checkbox" id="tr" checked> Simulated traffic</label>
 <label><input type="checkbox" id="lt" checked> Real light &amp; weather</label>
@@ -33,7 +33,7 @@ addEventListener('resize',resize);resize();
 const roads=D.roads.filter(r=>r.p.length>1).map(r=>{let len=[0];for(let i=1;i<r.p.length;i++)len.push(len[i-1]+Math.hypot(r.p[i][0]-r.p[i-1][0],r.p[i][1]-r.p[i-1][1]));return{...r,len,L:len[len.length-1]}});
 const byNode={};roads.forEach((r,i)=>{[r.ids[0],r.ids[r.ids.length-1]].forEach(n=>(byNode[n]=byNode[n]||[]).push(i));r.ids.forEach(n=>{(r.inner=r.inner||{})[n]=1})});
 const sigs=D.sig.map((s,i)=>({...s,ph:Math.random()*60}));
-const PXM=D.W/800; // px per meter
+const PXM=(D.proj&&D.proj.s)||D.W/800; // px per meter
 function at(r,d){let i=1;while(i<r.len.length-1&&r.len[i]<d)i++;const a=r.p[i-1],b=r.p[i],t=(d-r.len[i-1])/((r.len[i]-r.len[i-1])||1);return[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,Math.atan2(b[1]-a[1],b[0]-a[0])]}
 const COLORS=['#f2f2f0','#1c1c1c','#9ea3a8','#b9bec3','#3a3f46','#7a1f1f','#2c4a78','#e8e1cf','#5a5f55'];
 const weights={trunk:4,primary:4,secondary:3,tertiary:2,residential:1,unclassified:1,primary_link:1,secondary_link:1};
@@ -42,7 +42,7 @@ function hourFactor(){const h=new Date().toLocaleString('en-US',{timeZone:'Ameri
 const cars=[];
 function spawn(){const ri=pool[Math.random()*pool.length|0],r=roads[ri];const fwd=r.o?1:(Math.random()<.5?1:-1);
  return{ri,dir:fwd,d:Math.random()*r.L,sp:0,max:(r.k.match(/primary|trunk/)?13:9)*PXM*(0.85+Math.random()*.3),c:COLORS[Math.random()*COLORS.length|0],len:(4.3+Math.random()*1.2)*PXM,big:Math.random()<.06}}
-function target(){return Math.round(70*hourFactor())}
+function target(){return Math.round(70*(D.W*D.H)/(5120*5120)*hourFactor())}
 function nextRoad(c){const r=roads[c.ri];const endN=c.dir>0?r.ids[r.ids.length-1]:r.ids[0];const opts=(byNode[endN]||[]).filter(i=>i!==c.ri);
  if(!opts.length){if(r.o){Object.assign(c,spawn());return}c.dir*=-1;return}
  const ni=opts[Math.random()*opts.length|0],n=roads[ni];const startHere=n.ids[0]===endN;
