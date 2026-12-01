@@ -17,6 +17,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1b2a24;font-family:Ge
 <p id="wx">Loading weather…</p>
 <label><input type="checkbox" id="tr" checked> Simulated traffic</label>
 <label><input type="checkbox" id="lt" checked> Real light &amp; weather</label>
+<label><input type="checkbox" id="sl" checked> Streetlights (on after dusk)</label>
 <label><input type="checkbox" id="pl" checked> Live planes <span id="pc"></span></label>
 <label><input type="checkbox" id="rd"> Show streets</label>
 </div>
@@ -57,7 +58,7 @@ function sunAltitude(lat,lon,date){const rad=Math.PI/180,d=(date/864e5)-10957.5,
  return Math.asin(Math.sin(lat*rad)*Math.sin(dec)+Math.cos(lat*rad)*Math.cos(dec)*Math.cos(H))/rad}
 async function wx(){try{const j=await (await fetch('https://api.open-meteo.com/v1/forecast?latitude=41.0998&longitude=-80.6496&current=temperature_2m,cloud_cover,precipitation,weather_code,is_day&temperature_unit=fahrenheit')).json();
  W={cloud:j.current.cloud_cover,rain:j.current.precipitation,code:j.current.weather_code,t:j.current.temperature_2m};}catch(e){}
- sunAlt=sunAltitude(41.0998,-80.6496,Date.now());
+ sunAlt=/[?&]night/.test(location.search)?-15:sunAltitude(41.0998,-80.6496,Date.now());
  const local=new Date().toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'});
  const sky=W.code>=71&&W.code<=77?'snow':W.code>=51?'rain':W.cloud>70?'overcast':W.cloud>30?'partly cloudy':'clear';
  document.getElementById('wx').textContent=`Youngstown now: ${local}, ${W.t!=null?Math.round(W.t)+'°F, ':''}${sky}${sunAlt<-6?', after dark':''}.`;applyTint()}
@@ -67,6 +68,20 @@ function applyTint(){const el=document.getElementById('tint');if(!document.getEl
 document.getElementById('lt').onchange=applyTint;wx();setInterval(wx,10*60*1000);
 const flakes=Array.from({length:160},()=>({x:Math.random(),y:Math.random(),s:.5+Math.random()}));
 
+
+// ---- streetlights: procedural poles along OSM roads, staggered turn-on at dusk ----
+const LSP={motorway:[60,1],motorway_link:[45,0],trunk:[35,1],primary:[35,1],secondary:[38,1],tertiary:[42,0],residential:[48,0],unclassified:[55,0]};
+const lamps=[];roads.forEach(r=>{const cfg=LSP[r.k]||[50,0],step=cfg[0]*PXM,off=(r.k.startsWith('motorway')?7:5)*PXM;let side=1;
+ for(let d=step*Math.random();d<r.L;d+=step){const [x,y,a]=at(r,d);const sides=cfg[1]?[1,-1]:[side];side=-side;
+  for(const sd of sides){const nx=-Math.sin(a)*off*sd,ny=Math.cos(a)*off*sd;lamps.push({x:x+nx,y:y+ny,th:-1+Math.random()*4.5,f:Math.random()<.004})}}});
+const glow=document.createElement('canvas');glow.width=glow.height=64;{const g=glow.getContext('2d'),gr=g.createRadialGradient(32,32,0,32,32,32);
+ gr.addColorStop(0,'rgba(255,236,190,1)');gr.addColorStop(.08,'rgba(255,226,170,.95)');gr.addColorStop(.25,'rgba(255,196,120,.35)');gr.addColorStop(.6,'rgba(255,170,90,.08)');gr.addColorStop(1,'rgba(255,160,80,0)');g.fillStyle=gr;g.fillRect(0,0,64,64)}
+function drawLamps(zoom,t){if(!document.getElementById('sl').checked)return;const dark=-sunAlt;
+ if(dark<-3.5)return;const sr=14*PXM*zoom/devicePixelRatio,R=Math.max(14*PXM,4.5/zoom*devicePixelRatio),fade=Math.max(.75,Math.min(1,sr/9));const vp=v.viewport,b=vp.viewportToImageRectangle(vp.getBounds(true));
+ const x0=b.x-R,y0=b.y-R,x1=b.x+b.width+R,y1=b.y+b.height+R;const stride=1;
+ cx.save();cx.globalCompositeOperation='lighter';for(let i=0;i<lamps.length;i+=stride){const l=lamps[i];if(l.x<x0||l.x>x1||l.y<y0||l.y>y1)continue;
+  let k=Math.max(0,Math.min(1,(dark-l.th)/1.5));if(!k)continue;if(l.f&&Math.sin(t/90+i)>.6)k*=.25;
+  cx.globalAlpha=k*.9*fade;cx.drawImage(glow,l.x-R,l.y-R,R*2,R*2)}cx.restore()}
 
 // ---- live planes (snapshot every ~5 min by a GitHub Action, dead-reckoned between) ----
 const P=D.proj;const A_=6378137,F_=1/298.257223563,E2=F_*(2-F_);
@@ -126,6 +141,7 @@ function frame(t){const dt=Math.min(.1,(t-last)/1000);last=t;
     cx.fillStyle='rgba(255,40,30,.9)';cx.fillRect(-L/2-1,-w/2,2,3);cx.fillRect(-L/2-1,w/2-3,2,3)}
    if(stop&&c.sp<1){cx.fillStyle='rgba(255,40,30,.9)';cx.fillRect(-L/2-1,-w/2,2,3);cx.fillRect(-L/2-1,w/2-3,2,3)}
    cx.restore()}}
+ drawLamps(zoom,t);
  // signals
  for(const s of sigs){const ns=red(s,t,Math.PI/2);cx.fillStyle=ns?'#e33':'#3d3';cx.beginPath();cx.arc(s.p[0],s.p[1],2.5/zoom*devicePixelRatio,0,7);cx.fill()}
  cx.restore();drawPlanes(zoom);
