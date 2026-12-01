@@ -128,7 +128,7 @@ const glow=document.createElement('canvas');glow.width=glow.height=64;{const g=g
 function drawLamps(zoom,t){if(!document.getElementById('sl').checked)return;const dark=-sunAlt;
  if(dark<-3.5)return;const sr=14*PXM*zoom/devicePixelRatio,R=Math.max(14*PXM,4.5/zoom*devicePixelRatio),fade=Math.max(.75,Math.min(1,sr/9));const vp=v.viewport,b=vp.viewportToImageRectangle(vp.getBounds(true));
  const x0=b.x-R,y0=b.y-R,x1=b.x+b.width+R,y1=b.y+b.height+R;const stride=1;
- cx.save();cx.globalCompositeOperation='lighter';for(let i=0;i<lamps.length;i+=stride){const l=lamps[i];if(l.x<x0||l.x>x1||l.y<y0||l.y>y1)continue;
+ cx.save();cx.globalCompositeOperation='lighter';for(let i=0;i<lamps.length;i+=stride){const l=lamps[i];if(l.hid)continue;if(l.x<x0||l.x>x1||l.y<y0||l.y>y1)continue;
   let k=Math.max(0,Math.min(1,(dark-l.th)/1.5));if(!k)continue;if(l.f&&Math.sin(t/90+i)>.6)k*=.25;
   cx.globalAlpha=k*.9*fade;cx.drawImage(glow,l.x-R,l.y-R,R*2,R*2)}cx.restore()}
 
@@ -182,6 +182,19 @@ v.addHandler('canvas-click',e=>{if(!e.quick||!document.getElementById('pk').chec
 function drawParcel(zoom){if(!parcel)return;cx.save();cx.lineJoin='round';cx.fillStyle='rgba(255,214,64,.22)';cx.strokeStyle='#ffd640';cx.lineWidth=3/zoom*devicePixelRatio;
  cx.shadowColor='rgba(0,0,0,.6)';cx.shadowBlur=4;cx.beginPath();for(const r of parcel.rings)r.forEach((p,i)=>i?cx.lineTo(p[0],p[1]):cx.moveTo(p[0],p[1]));cx.closePath();cx.fill('evenodd');cx.stroke();
  if(parcel.roof){cx.setLineDash([8/zoom*devicePixelRatio,6/zoom*devicePixelRatio]);cx.beginPath();for(const r of parcel.roof)r.forEach((p,i)=>i?cx.lineTo(p[0],p[1]):cx.moveTo(p[0],p[1]));cx.stroke()}cx.restore()}
+
+// ---- occlusion: OSM buildings (snow.js outlines + heights) as 3D blocks; anything on the ground behind one is hidden ----
+let OCC=null;const OG=512;
+function buildOcc(){const a=proj(P.lat,P.lon,P.h),b=proj(P.lat,P.lon,P.h+10),dpm=(a[1]-b[1])/10;const grid=new Map();
+ for(const r of SB){const d=r.h*dpm;if(d<2)continue;const g=new Float32Array(r.p.length);for(let k=0;k<g.length;k+=2){g[k]=r.p[k];g[k+1]=r.p[k+1]+d}
+  const o={g,x0:r.x0,x1:r.x1,y0:r.y0+d,y1:r.y1+d,d};const cx0=Math.floor(o.x0/OG),cx1=Math.floor(o.x1/OG),cy0=Math.floor((o.y0-d)/OG),cy1=Math.floor(o.y1/OG);
+  for(let i=cx0;i<=cx1;i++)for(let j=cy0;j<=cy1;j++){const k=i*4096+j;let L=grid.get(k);if(!L)grid.set(k,L=[]);L.push(o)}}
+ OCC=grid;for(const l of lamps)l.hid=hidden(l.x,l.y)}
+function hidden(x,y){if(!OCC)return false;const L=OCC.get(Math.floor(x/OG)*4096+Math.floor(y/OG));if(!L)return false;
+ for(const o of L){if(x<o.x0||x>o.x1||y>o.y1||y<o.y0-o.d)continue;const g=o.g,y2=y+o.d;if(inPoly(g,x,y))continue; // on the footprint itself: leave it
+  if(inPoly(g,x,y2))return true;for(let i=0,j=g.length-2;i<g.length;j=i,i+=2){const xi=g[i],xj=g[j];if((xi>x)!==(xj>x)){const yy=g[i+1]+(x-xi)*(g[j+1]-g[i+1])/(xj-xi);if(yy>y&&yy<y2)return true}}}
+ return false}
+setTimeout(()=>loadSnow(buildOcc),1500);
 let planes=[],snapT=0;
 const SPAN={A38:80,B74:68,B77:64,B78:60,A35:65,A33:60,B76:48,A32:35,B73:35,E17:26,E19:28,E75:26,CRJ:23,C17:51,C13:40,KC1:44};
 function span(t){t=t||'';for(const k in SPAN)if(t.startsWith(k))return SPAN[k];return /^(C1|C2|PA|SR|BE|M20|DA)/.test(t)?11:t.startsWith('H')||/^(EC|AS3|R44|B06)/.test(t)?10:20}
@@ -243,7 +256,7 @@ function drawBuses(zoom){const now=performance.now();
  if(document.getElementById('br').checked){cx.lineWidth=Math.max(3*PXM,2.5/zoom*devicePixelRatio);cx.globalAlpha=.55;
   for(const rid in WR.routes){cx.strokeStyle=WR.routes[rid].c;for(const sid of WR.routes[rid].s){const S=RS[sid];if(!S)continue;cx.beginPath();S.p.forEach((q,i)=>i?cx.lineTo(q[0],q[1]):cx.moveTo(q[0],q[1]));cx.stroke()}}cx.globalAlpha=1}
  if(!document.getElementById('bu').checked)return;const night=document.getElementById('lt').checked&&sunAlt<-4;
- for(const id in buses){const b=buses[id];const [x,y,a]=busPos(b,now);if(x<-50||y<-50||x>D.W+50||y>D.H+50)continue;const R=WR.routes[b.rid]||{n:b.rid,c:'#2c4a78'};
+ for(const id in buses){const b=buses[id];const [x,y,a]=busPos(b,now);if(x<-50||y<-50||x>D.W+50||y>D.H+50||hidden(x,y))continue;const R=WR.routes[b.rid]||{n:b.rid,c:'#2c4a78'};
   const L=Math.max(12.2*PXM,14/zoom*devicePixelRatio),w=L*.22;cx.save();cx.translate(x,y);cx.rotate(a);
   cx.fillStyle='rgba(0,0,0,.35)';cx.fillRect(-L/2+w*.3,-w/2+w*.4,L,w);cx.fillStyle=R.c;cx.fillRect(-L/2,-w/2,L,w);
   cx.fillStyle='rgba(255,255,255,.85)';cx.fillRect(-L/2+L*.08,-w*.18,L*.75,w*.36);cx.fillStyle='rgba(20,30,40,.6)';cx.fillRect(L/2-L*.1,-w/2+w*.15,L*.07,w*.7);
@@ -276,6 +289,7 @@ function frame(t){const dt=Math.min(.1,(t-last)/1000);last=t;
    if(c.d>r.L||c.d<0){c.d=Math.max(0,Math.min(r.L,c.d));nextRoad(c)}
    const [X,Y,A]=at(roads[c.ri],c.d);const ang=A+(c.dir<0?Math.PI:0);
    const side=(roads[c.ri].o?0:1.6*PXM);const ox=Math.cos(ang+Math.PI/2)*side,oy=Math.sin(ang+Math.PI/2)*side;
+   if(OCC&&hidden(X+ox,Y+oy))continue;
    cx.save();cx.translate(X+ox,Y+oy);cx.rotate(ang);const L=c.big?c.len*1.8:c.len,w=1.9*PXM;
    cx.fillStyle='rgba(0,0,0,.35)';cx.fillRect(-L/2+2,-w/2+3,L,w);
    cx.fillStyle=c.big?'#f4f1ea':c.c;cx.fillRect(-L/2,-w/2,L,w);
