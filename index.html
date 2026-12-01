@@ -2,6 +2,7 @@
 <title>Small Youngstown</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/openseadragon/5.0.1/openseadragon.min.js"></script>
 <script src="data.js"></script>
+<script src="wrta.js"></script>
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#1b2a24;font-family:Georgia,serif}
 #map{position:fixed;inset:0}#fx{position:fixed;inset:0;pointer-events:none;z-index:2}
@@ -18,10 +19,12 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1b2a24;font-family:Ge
 <label><input type="checkbox" id="tr" checked> Simulated traffic</label>
 <label><input type="checkbox" id="lt" checked> Real light &amp; weather</label>
 <label><input type="checkbox" id="sl" checked> Streetlights (on after dusk)</label>
+<label><input type="checkbox" id="bu" checked> Live WRTA buses <span id="bc"></span></label>
+<label><input type="checkbox" id="br"> Bus routes</label>
 <label><input type="checkbox" id="pl" checked> Live planes <span id="pc"></span></label>
 <label><input type="checkbox" id="rd"> Show streets</label>
 </div>
-<div class="credit">Map data ©Google · © OpenStreetMap contributors · Weather Open-Meteo · Planes adsb.lol</div>
+<div class="credit">Map data ©Google · © OpenStreetMap contributors · Weather Open-Meteo · Buses WRTA · Planes adsb.lol</div>
 <script>
 const D=window.YT;
 const v=OpenSeadragon({id:'map',prefixUrl:'https://cdnjs.cloudflare.com/ajax/libs/openseadragon/5.0.1/images/',showNavigationControl:false,
@@ -114,6 +117,49 @@ function edge(a,sky,zoom){const cxm=P.W/2,cym=P.H/2,dx=sky[0]-cxm,dy=sky[1]-cym;
 function plane(S,st){cx.beginPath();cx.moveTo(S*.5,0);cx.lineTo(S*.15,-S*.06);cx.lineTo(0,-S*.5);cx.lineTo(-S*.1,-S*.5);cx.lineTo(-S*.05,-S*.06);cx.lineTo(-S*.38,-S*.05);cx.lineTo(-S*.48,-S*.2);cx.lineTo(-S*.52,-S*.2);cx.lineTo(-S*.48,0);
  cx.lineTo(-S*.52,S*.2);cx.lineTo(-S*.48,S*.2);cx.lineTo(-S*.38,S*.05);cx.lineTo(-S*.05,S*.06);cx.lineTo(-S*.1,S*.5);cx.lineTo(0,S*.5);cx.lineTo(S*.15,S*.06);cx.closePath();cx.fill();if(st)cx.stroke()}
 
+// ---- live WRTA buses (GTFS-Realtime, polled every 30 s, glide along route shapes) ----
+const WR=window.WRTA||{routes:{},shapes:{}};const RS={};
+for(const sid in WR.shapes){const p=WR.shapes[sid],len=[0];for(let i=1;i<p.length;i++)len.push(len[i-1]+Math.hypot(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]));RS[sid]={p,len,L:len[len.length-1]}}
+function pbv(b,i){let r=0,s=0,c;do{c=b[i++];r+=(c&127)*2**s;s+=7}while(c>127);return[r,i]}
+function pbm(b){const o=[];let i=0;while(i<b.length){let k;[k,i]=pbv(b,i);const f=Math.floor(k/8),w=k&7;let v;
+ if(w==0)[v,i]=pbv(b,i);else if(w==1){v=b.subarray(i,i+8);i+=8}else if(w==5){v=b.subarray(i,i+4);i+=4}else if(w==2){let l;[l,i]=pbv(b,i);v=b.subarray(i,i+l);i+=l}else break;o.push([f,w,v])}return o}
+const TD=new TextDecoder(),F32=v=>new DataView(v.buffer,v.byteOffset,4).getFloat32(0,true);
+function snapBus(rid,x,y){let best=null;for(const sid of (WR.routes[rid]||{}).s||[]){const S=RS[sid];if(!S)continue;const p=S.p;
+ for(let i=1;i<p.length;i++){const ax=p[i-1][0],ay=p[i-1][1],dx=p[i][0]-ax,dy=p[i][1]-ay,L2=dx*dx+dy*dy||1;let t=((x-ax)*dx+(y-ay)*dy)/L2;t=t<0?0:t>1?1:t;
+  const e=Math.hypot(x-ax-dx*t,y-ay-dy*t);if(!best||e<best.e)best={sid,d:S.len[i-1]+t*(S.len[i]-S.len[i-1]),e}}}return best&&best.e<35*PXM?best:null}
+function onShape(S,d){return at(S,Math.max(0,Math.min(S.L,d)))}
+const buses={};const BUSPOLL=30000;
+function busPos(b,now){const k=Math.max(0,Math.min(1,(now-b.t0)/b.dur)),A=b.from,B=b.to;
+ if(A.sn&&B.sn&&A.sn.sid===B.sn.sid){const dd=B.sn.d-A.sn.d;if(dd>=0&&dd<1500*PXM){const [x,y,a]=onShape(RS[A.sn.sid],A.sn.d+dd*k);return[x,y,dd>1?a:b.ang]}}
+ const x=A.x+(B.x-A.x)*k,y=A.y+(B.y-A.y)*k,m=Math.hypot(B.x-A.x,B.y-A.y);return[x,y,m>2?Math.atan2(B.y-A.y,B.x-A.x):b.ang]}
+async function loadBuses(){try{const r=await fetch('https://myvalleystops.wrtaonline.com/infopoint/GTFS-Realtime.ashx?Type=VehiclePosition&t='+Date.now());
+ const buf=new Uint8Array(await r.arrayBuffer()),now=performance.now(),wall=Date.now()/1000,seen={};let n=0;
+ for(const [f,w,v] of pbm(buf)){if(f!==2)continue;let vp=null;for(const e of pbm(v))if(e[0]===4)vp=e[2];if(!vp)continue;
+  let rid='',lat=0,lon=0,brg=0,ts=wall,id='';
+  for(const [g,w2,x] of pbm(vp)){if(g===1)for(const [h,,y] of pbm(x)){if(h===5)rid=TD.decode(y)}
+   else if(g===2)for(const [h,w3,y] of pbm(x)){if(h===1)lat=F32(y);else if(h===2)lon=F32(y);else if(h===3)brg=F32(y)}
+   else if(g===5)ts=x;else if(g===8)for(const [h,,y] of pbm(x)){if(h===1)id=TD.decode(y)}}
+  if(!lat||wall-ts>600)continue;id=id||rid+lat;seen[id]=1;
+  const [x,y]=proj(lat,lon,P.h);const sn=snapBus(rid,x,y);const pt=sn?{x:onShape(RS[sn.sid],sn.d)[0],y:onShape(RS[sn.sid],sn.d)[1],sn}:{x,y,sn:null};
+  const q=proj(lat+Math.cos(brg*Math.PI/180)*1e-4,lon+Math.sin(brg*Math.PI/180)*1e-4/Math.cos(lat*Math.PI/180),P.h);const ang0=Math.atan2(q[1]-y,q[0]-x);
+  const b=buses[id];if(b){const [cx0,cy0,ca]=busPos(b,now);const cur=snapBus(rid,cx0,cy0);b.from={x:cx0,y:cy0,sn:cur};b.ang=ca;b.to=pt;b.t0=now;b.dur=BUSPOLL;b.rid=rid;b.last=now}
+  else buses[id]={rid,from:pt,to:pt,t0:now,dur:BUSPOLL,ang:ang0,last:now};
+  if(x>0&&x<D.W&&y>0&&y<D.H)n++}
+ for(const id in buses)if(now-buses[id].last>180000)delete buses[id];
+ document.getElementById('bc').textContent='('+n+' on the map now)'}catch(e){document.getElementById('bc').textContent='(feed offline)'}}
+loadBuses();setInterval(loadBuses,BUSPOLL);
+function drawBuses(zoom){const now=performance.now();
+ if(document.getElementById('br').checked){cx.lineWidth=Math.max(3*PXM,2.5/zoom*devicePixelRatio);cx.globalAlpha=.55;
+  for(const rid in WR.routes){cx.strokeStyle=WR.routes[rid].c;for(const sid of WR.routes[rid].s){const S=RS[sid];if(!S)continue;cx.beginPath();S.p.forEach((q,i)=>i?cx.lineTo(q[0],q[1]):cx.moveTo(q[0],q[1]));cx.stroke()}}cx.globalAlpha=1}
+ if(!document.getElementById('bu').checked)return;const night=document.getElementById('lt').checked&&sunAlt<-4;
+ for(const id in buses){const b=buses[id];const [x,y,a]=busPos(b,now);if(x<-50||y<-50||x>D.W+50||y>D.H+50)continue;const R=WR.routes[b.rid]||{n:b.rid,c:'#2c4a78'};
+  const L=Math.max(12.2*PXM,14/zoom*devicePixelRatio),w=L*.22;cx.save();cx.translate(x,y);cx.rotate(a);
+  cx.fillStyle='rgba(0,0,0,.35)';cx.fillRect(-L/2+w*.3,-w/2+w*.4,L,w);cx.fillStyle=R.c;cx.fillRect(-L/2,-w/2,L,w);
+  cx.fillStyle='rgba(255,255,255,.85)';cx.fillRect(-L/2+L*.08,-w*.18,L*.75,w*.36);cx.fillStyle='rgba(20,30,40,.6)';cx.fillRect(L/2-L*.1,-w/2+w*.15,L*.07,w*.7);
+  if(night){cx.fillStyle='rgba(255,240,190,.95)';cx.beginPath();cx.arc(L/2,-w/3,w*.15,0,7);cx.arc(L/2,w/3,w*.15,0,7);cx.fill()}cx.restore();
+  const fs=11/zoom*devicePixelRatio,r=fs*.85;cx.fillStyle=R.c;cx.beginPath();cx.arc(x,y-w-r*1.4,r,0,7);cx.fill();cx.strokeStyle='#fff';cx.lineWidth=1.2/zoom*devicePixelRatio;cx.stroke();
+  cx.fillStyle='#fff';cx.font='bold '+fs+'px -apple-system,sans-serif';cx.textAlign='center';cx.textBaseline='middle';cx.fillText(R.n,x,y-w-r*1.4);cx.textAlign='left';cx.textBaseline='alphabetic'}}
+
 // ---- draw ----
 let last=performance.now();
 function frame(t){const dt=Math.min(.1,(t-last)/1000);last=t;
@@ -141,7 +187,7 @@ function frame(t){const dt=Math.min(.1,(t-last)/1000);last=t;
     cx.fillStyle='rgba(255,40,30,.9)';cx.fillRect(-L/2-1,-w/2,2,3);cx.fillRect(-L/2-1,w/2-3,2,3)}
    if(stop&&c.sp<1){cx.fillStyle='rgba(255,40,30,.9)';cx.fillRect(-L/2-1,-w/2,2,3);cx.fillRect(-L/2-1,w/2-3,2,3)}
    cx.restore()}}
- drawLamps(zoom,t);
+ drawLamps(zoom,t);drawBuses(zoom);
  // signals
  for(const s of sigs){const ns=red(s,t,Math.PI/2);cx.fillStyle=ns?'#e33':'#3d3';cx.beginPath();cx.arc(s.p[0],s.p[1],2.5/zoom*devicePixelRatio,0,7);cx.fill()}
  cx.restore();drawPlanes(zoom);
