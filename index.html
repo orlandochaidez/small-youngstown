@@ -12,6 +12,10 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1b2a24;font-family:Ge
 .card label{font:12px -apple-system,sans-serif;display:block;margin-top:6px}
 .compass{position:fixed;right:14px;top:14px;z-index:5;width:84px;text-align:center;font:600 10px -apple-system,sans-serif;color:#23201c;pointer-events:none}.compass svg{filter:drop-shadow(0 2px 6px rgba(0,0,0,.35))}.compass div{margin-top:2px;background:rgba(245,240,228,.85);border-radius:3px;padding:1px 4px;display:inline-block}
 @media(max-width:640px){.compass{top:auto;bottom:46px;right:8px;width:64px}.compass svg{width:64px;height:64px}.compass div{display:none}}
+.pc{position:fixed;left:16px;bottom:34px;z-index:6;background:rgba(245,240,228,.97);color:#23201c;padding:12px 14px 10px;border-radius:6px;box-shadow:0 2px 14px rgba(0,0,0,.35);width:290px;max-width:calc(100vw - 32px);font:13px -apple-system,sans-serif;display:none}
+.pc h2{font:600 16px Georgia,serif;margin:0 22px 2px 0}.pc .x{position:absolute;right:8px;top:6px;border:0;background:none;font-size:18px;cursor:pointer;color:#555}.pc .sub{color:#6b6458;font-size:12px;margin-bottom:8px}
+.pc table{width:100%;border-collapse:collapse}.pc td{padding:2px 0;vertical-align:top}.pc td:first-child{color:#6b6458;width:42%}.pc .tag{display:inline-block;background:#c8372d;color:#fff;border-radius:3px;padding:1px 6px;font-size:11px;font-weight:600;margin:4px 4px 0 0}.pc .tag.g{background:#4f7a3a}.pc a{color:#23201c}
+@media(max-width:640px){.pc{left:8px;right:8px;bottom:8px;width:auto}}
 .credit{position:fixed;right:8px;bottom:8px;z-index:5;background:rgba(245,240,228,.85);font:10px -apple-system,sans-serif;padding:3px 5px}
 </style></head><body>
 <div id="map"></div><div id="tint"></div><canvas id="fx"></canvas>
@@ -26,6 +30,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1b2a24;font-family:Ge
 <label><input type="checkbox" id="br"> Bus routes</label>
 <label><input type="checkbox" id="pl" checked> Live planes <span id="pc"></span></label>
 <label><input type="checkbox" id="rd"> Show streets</label>
+<label><input type="checkbox" id="pk" checked> Tap a building or lot for property info</label>
 </div>
 <div class="compass" id="cmp"><svg width="84" height="84" viewBox="-50 -50 100 100"><g id="cmpr">
 <circle r="46" fill="rgba(245,240,228,.94)" stroke="#23201c" stroke-width="1.5"/><circle r="38" fill="none" stroke="#23201c" stroke-opacity=".25"/>
@@ -33,10 +38,11 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1b2a24;font-family:Ge
 <polygon points="0,-30 7,0 -7,0" fill="#c8372d"/><polygon points="0,30 7,0 -7,0" fill="#5a544b"/><circle r="3" fill="#f5f0e4" stroke="#23201c"/>
 <g font-family="Georgia,serif" font-weight="700" text-anchor="middle" dominant-baseline="central"><text y="-40" font-size="11" fill="#c8372d" transform="rotate(0)">N</text>
 <text x="40" font-size="10" fill="#23201c">E</text><text y="40" font-size="10" fill="#23201c">S</text><text x="-40" font-size="10" fill="#23201c">W</text></g></g></svg><div>Looking north</div></div>
-<div class="credit">Map data ©Google · © OpenStreetMap contributors · Weather Open-Meteo · Buses WRTA · Planes adsb.lol</div>
+<div class="pc" id="pcard"></div>
+<div class="credit">Map data ©Google · © OpenStreetMap contributors · Weather Open-Meteo · Buses WRTA · Parcels Mahoning County · Planes adsb.lol</div>
 <script>
 const D=window.YT;
-const v=OpenSeadragon({id:'map',prefixUrl:'https://cdnjs.cloudflare.com/ajax/libs/openseadragon/5.0.1/images/',showNavigationControl:false,
+const v=OpenSeadragon({id:'map',prefixUrl:'https://cdnjs.cloudflare.com/ajax/libs/openseadragon/5.0.1/images/',showNavigationControl:false,gestureSettingsMouse:{clickToZoom:false},
  tileSources:'map/patch.dzi',maxZoomPixelRatio:2,visibilityRatio:0.6,constrainDuringPan:true,animationTime:0.8});
 const cv=document.getElementById('fx'),cx=cv.getContext('2d');
 function resize(){cv.width=innerWidth*devicePixelRatio;cv.height=innerHeight*devicePixelRatio;cv.style.width=innerWidth+'px';cv.style.height=innerHeight+'px'}
@@ -77,15 +83,15 @@ function red(s,t,ang){const cyc=(t/1000+s.ph)%60;const ns=Math.abs(Math.sin(ang)
 // ---- light & weather ----
 let W={cloud:0,rain:0,code:0},sunAlt=30,SD=0; // SD = snow depth on the ground (m), Open-Meteo
 // ---- snow on roofs: OSM building outlines lifted to roof height, loaded only when there's snow ----
-let SB=null,snowCache=null,snowLoading=0;const FORCE_SNOW=/[?&]snow/.test(location.search);
+const snowCbs=[];let SB=null,snowCache=null,snowLoading=0;const FORCE_SNOW=/[?&]snow/.test(location.search);
 function snowAmt(){if(FORCE_SNOW)return .12;const falling=W.code>=71&&W.code<=77||W.code===85||W.code===86;return SD>=.005?SD:falling&&W.t<=34?.01:0}
-function loadSnow(){if(snowLoading)return;snowLoading=1;const sc=document.createElement('script');sc.src='snow.js';sc.onload=()=>{const b=window.SNOW.b,list=[];let i=0;
- while(i<b.length){const n=b[i];let x=b[i+1],y=b[i+2];const pts=new Float32Array(n*2);pts[0]=x;pts[1]=y;let x0=x,x1=x,y0=y,y1=y;
-  for(let k=1;k<n;k++){x+=b[i+1+k*2];y+=b[i+2+k*2];pts[k*2]=x;pts[k*2+1]=y;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
-  list.push({p:pts,x0,x1,y0,y1});i+=1+n*2}
+function loadSnow(cb){if(SB){cb&&cb();return}if(cb)snowCbs.push(cb);if(snowLoading)return;snowLoading=1;const sc=document.createElement('script');sc.src='snow.js?v=2';sc.onload=()=>{const b=window.SNOW.b,o=window.SNOW.v===2?1:0,list=[];let i=0;
+ while(i<b.length){const n=b[i],bh=o?b[i+1]:7;let x=b[i+1+o],y=b[i+2+o];const pts=new Float32Array(n*2);pts[0]=x;pts[1]=y;let x0=x,x1=x,y0=y,y1=y;
+  for(let k=1;k<n;k++){x+=b[i+1+o+k*2];y+=b[i+2+o+k*2];pts[k*2]=x;pts[k*2+1]=y;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
+  list.push({p:pts,h:bh,x0,x1,y0,y1});i+=1+o+n*2}
  list.sort((a,b)=>a.y1-b.y1);SB=list; // back to front, so nearer roofs paint over farther ones
  const K=1/12,c=document.createElement('canvas');c.width=Math.ceil(D.W*K);c.height=Math.ceil(D.H*K);const q=c.getContext('2d');q.setTransform(K,0,0,K,0,0);
- q.fillStyle='#f4f7fb';for(const r of SB){q.beginPath();for(let k=0;k<r.p.length;k+=2)k?q.lineTo(r.p[k],r.p[k+1]):q.moveTo(r.p[k],r.p[k+1]);q.fill()}snowCache=c};document.head.appendChild(sc)}
+ q.fillStyle='#f4f7fb';for(const r of SB){q.beginPath();for(let k=0;k<r.p.length;k+=2)k?q.lineTo(r.p[k],r.p[k+1]):q.moveTo(r.p[k],r.p[k+1]);q.fill()}snowCache=c;snowCbs.splice(0).forEach(f=>f())};document.head.appendChild(sc)}
 function drawSnow(zoom){const amt=snowAmt();document.getElementById('snc').textContent=amt?'('+(FORCE_SNOW&&!SD?'preview':Math.round(amt*39.37*10)/10+' in on the ground')+')':'(none right now)';
  if(!amt||!document.getElementById('sn').checked)return;if(!SB){loadSnow();return}
  const a=Math.min(.9,.55+amt*4);cx.save();
@@ -132,6 +138,50 @@ function gH(lat,lon){if(!DM)return P.h;const fx=(lon-DM.lon0)/DM.d,fy=(lat-DM.la
 function ecef(lat,lon,h){const la=lat*Math.PI/180,lo=lon*Math.PI/180,N=A_/Math.sqrt(1-E2*Math.sin(la)**2);return[(N+h)*Math.cos(la)*Math.cos(lo),(N+h)*Math.cos(la)*Math.sin(lo),(N*(1-E2)+h)*Math.sin(la)]}
 function proj(lat,lon,h){const e=ecef(lat,lon,h),d=[e[0]-P.center[0],e[1]-P.center[1],e[2]-P.center[2]];
  return[P.W/2+(d[0]*P.right[0]+d[1]*P.right[1]+d[2]*P.right[2])*P.s,P.H/2-(d[0]*P.up[0]+d[1]*P.up[1]+d[2]*P.up[2])*P.s]}
+
+// ---- tap a building or lot: Mahoning County Auditor parcel data (public ArcGIS service) ----
+function geo(e){const a=A_,b=a*(1-F_),ep2=(a*a-b*b)/(b*b),p=Math.hypot(e[0],e[1]),th=Math.atan2(e[2]*a,p*b);
+ const lat=Math.atan2(e[2]+ep2*b*Math.sin(th)**3,p-E2*a*Math.cos(th)**3),lon=Math.atan2(e[1],e[0]),N=a/Math.sqrt(1-E2*Math.sin(lat)**2);
+ return[lat*180/Math.PI,lon*180/Math.PI,p/Math.cos(lat)-N]}
+function unproj(x,y,above){ // map pixel -> lat/lon, following the 45-degree view ray down to the ground (+above m)
+ const u=(x-P.W/2)/P.s,w=(P.H/2-y)/P.s;const base=[0,1,2].map(i=>P.center[i]+P.right[i]*u+P.up[i]*w);let t=0,g;
+ for(let k=0;k<8;k++){const e=base.map((c,i)=>c+P.dir[i]*t);g=geo(e);const tgt=gH(g[0],g[1])+(above||0),la=g[0]*Math.PI/180,lo=g[1]*Math.PI/180;
+  const n=[Math.cos(la)*Math.cos(lo),Math.cos(la)*Math.sin(lo),Math.sin(la)],dn=P.dir[0]*n[0]+P.dir[1]*n[1]+P.dir[2]*n[2];t-=(g[2]-tgt)/dn;}
+ return g}
+function inPoly(p,x,y){let c=false;for(let i=0,j=p.length-2;i<p.length;j=i,i+=2){const xi=p[i],yi=p[i+1],xj=p[j],yj=p[j+1];if((yi>y)!==(yj>y)&&x<(xj-xi)*(y-yi)/(yj-yi)+xi)c=!c}return c}
+const LU={1:'Agricultural',3:'Industrial',4:'Commercial',5:'Residential',6:'Exempt',8:'Utility'};
+function landUse(c){c=String(c||'');const n=+c;const sp={500:'Vacant residential land',510:'Single-family home',520:'Two-family home',530:'Three-family home',550:'Mobile home',
+ 400:'Vacant commercial land',401:'Apartments (4–19 units)',402:'Apartments (20–39 units)',403:'Apartments (40+ units)',300:'Vacant industrial land',340:'Industrial',640:'Exempt (city owned)',
+ 620:'Exempt (county owned)',650:'Exempt (board of education)',660:'Exempt (park district)',680:'Exempt (church/charity)',610:'Exempt (state owned)',600:'Exempt (federal)',
+ 430:'Restaurant/bar',447:'Office building',449:'Commercial',454:'Auto dealer',480:'Commercial warehouse',499:'Other commercial',685:'Exempt (church)'}[n];return sp||(LU[c[0]]||'Land use')+' ('+c+')'}
+const $=n=>'$'+Math.round(n||0).toLocaleString('en-US');let parcel=null,pcReq=0;
+const CAD='https://gisapp.mahoningcountyoh.gov/arcgis/rest/services/';
+async function pickAt(ix,iy){const id=++pcReq;let above=0,hit=null;
+ if(SB){for(let k=SB.length-1;k>=0;k--){const r=SB[k];if(ix<r.x0||ix>r.x1||iy<r.y0||iy>r.y1)continue;if(inPoly(r.p,ix,iy)){hit=r;break}}if(hit)above=hit.h}
+ const g=unproj(ix,iy,above);const card=document.getElementById('pcard');card.style.display='block';card.innerHTML='<div class="sub">Looking up this property…</div>';
+ const q=CAD+'PUBLIC_WEBSITE_CADASTRAL/MapServer/2/query?f=json&geometry='+g[1].toFixed(6)+','+g[0].toFixed(6)+'&geometryType=esriGeometryPoint&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=PARCEL_ID,OWNNAME1,OWNNAME2,MVP_ADDRESS,ACRES,LANDUSE,MARKETLAND,MARKETIMPR,TOTALMARKET,SALEDATE,SALEAMOUNT,HOMESTEAD,MAIL_ADDRESS&returnGeometry=true&outSR=4326&geometryPrecision=6';
+ try{const j=await (await fetch(q)).json();if(id!==pcReq)return;const fs_=(j.features||[]).slice().sort((x,y)=>(y.attributes.OWNNAME1?2:0)+(y.attributes.TOTALMARKET>0?1:0)-(x.attributes.OWNNAME1?2:0)-(x.attributes.TOTALMARKET>0?1:0));const f=fs_[0];
+  if(!f){parcel=null;card.innerHTML='<button class="x" onclick="closePC()">×</button><div class="sub">No parcel here (probably a street or right-of-way).</div>';return}
+  const a=f.attributes;parcel={rings:f.geometry.rings.map(r=>r.map(([lo,la])=>proj(la,lo,gH(la,lo)))),roof:above>3?f.geometry.rings.map(r=>r.map(([lo,la])=>proj(la,lo,gH(la,lo)+above))):null};
+  const addr=(a.MVP_ADDRESS||'').trim()||'No street address';const sale=a.SALEDATE?new Date(a.SALEDATE).toLocaleDateString('en-US',{timeZone:'UTC',year:'numeric',month:'short',day:'numeric'}):'';
+  const maps='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(addr+', Youngstown, OH');
+  card.innerHTML='<button class="x" onclick="closePC()">×</button><h2>'+addr.replace(/</g,'')+'</h2><div class="sub">'+landUse(a.LANDUSE)+' · Parcel '+a.PARCEL_ID+'</div><table>'+
+   (a.OWNNAME1?'<tr><td>Owner</td><td>'+[a.OWNNAME1,a.OWNNAME2].filter(Boolean).join('<br>')+'</td></tr>':'<tr><td>Owner</td><td>Not listed in county records</td></tr>')+
+   '<tr><td>Market value</td><td><b>'+$(a.TOTALMARKET)+'</b><br><span class="sub">land '+$(a.MARKETLAND)+' · building '+$(a.MARKETIMPR)+'</span></td></tr>'+
+   '<tr><td>Lot size</td><td>'+(a.ACRES||0).toFixed(3)+' acres ('+Math.round((a.ACRES||0)*43560).toLocaleString('en-US')+' sq ft)</td></tr>'+
+   (sale?'<tr><td>Last sale</td><td>'+sale+(a.SALEAMOUNT?' · '+$(a.SALEAMOUNT):' · $0 transfer')+'</td></tr>':'')+
+   (a.MAIL_ADDRESS&&a.MAIL_ADDRESS.trim()!==addr?'<tr><td>Owner mails to</td><td>'+a.MAIL_ADDRESS.trim().replace(/\s*,\s*/g,', ')+'</td></tr>':'')+
+   '</table><div id="pctags">'+(a.HOMESTEAD==='Y'?'<span class="tag g">Owner-occupied (homestead)</span>':'')+'</div><div class="sub" style="margin-top:6px"><a href="'+maps+'" target="_blank" rel="noopener">Open in Google Maps</a></div>';
+  // tax delinquency check (county land bank layer)
+  fetch(CAD+'LANDBANK_DELINQUENT_PROPERTIES/MapServer/0/query?f=json&returnGeometry=false&outFields=PARCEL_ID&where='+encodeURIComponent("PARCEL_ID='"+a.PARCEL_ID+"'")).then(r=>r.json()).then(d=>{
+   if(id===pcReq&&d.features&&d.features.length){const t=document.getElementById('pctags');if(t)t.insertAdjacentHTML('afterbegin','<span class="tag">Tax delinquent</span>')}}).catch(()=>{});
+ }catch(e){if(id===pcReq)card.innerHTML='<button class="x" onclick="closePC()">×</button><div class="sub">Couldn\'t reach the county\'s property records just now.</div>'}}
+function closePC(){pcReq++;parcel=null;document.getElementById('pcard').style.display='none'}
+v.addHandler('canvas-click',e=>{if(!e.quick||!document.getElementById('pk').checked)return;const ip=v.viewport.viewerElementToImageCoordinates(e.position);
+ if(ip.x<0||ip.y<0||ip.x>D.W||ip.y>D.H)return;loadSnow(()=>pickAt(ip.x,ip.y))});
+function drawParcel(zoom){if(!parcel)return;cx.save();cx.lineJoin='round';cx.fillStyle='rgba(255,214,64,.22)';cx.strokeStyle='#ffd640';cx.lineWidth=3/zoom*devicePixelRatio;
+ cx.shadowColor='rgba(0,0,0,.6)';cx.shadowBlur=4;cx.beginPath();for(const r of parcel.rings)r.forEach((p,i)=>i?cx.lineTo(p[0],p[1]):cx.moveTo(p[0],p[1]));cx.closePath();cx.fill('evenodd');cx.stroke();
+ if(parcel.roof){cx.setLineDash([8/zoom*devicePixelRatio,6/zoom*devicePixelRatio]);cx.beginPath();for(const r of parcel.roof)r.forEach((p,i)=>i?cx.lineTo(p[0],p[1]):cx.moveTo(p[0],p[1]));cx.stroke()}cx.restore()}
 let planes=[],snapT=0;
 const SPAN={A38:80,B74:68,B77:64,B78:60,A35:65,A33:60,B76:48,A32:35,B73:35,E17:26,E19:28,E75:26,CRJ:23,C17:51,C13:40,KC1:44};
 function span(t){t=t||'';for(const k in SPAN)if(t.startsWith(k))return SPAN[k];return /^(C1|C2|PA|SR|BE|M20|DA)/.test(t)?11:t.startsWith('H')||/^(EC|AS3|R44|B06)/.test(t)?10:20}
@@ -235,7 +285,7 @@ function frame(t){const dt=Math.min(.1,(t-last)/1000);last=t;
     cx.fillStyle='rgba(255,40,30,.9)';cx.fillRect(-L/2-1,-w/2,2,3);cx.fillRect(-L/2-1,w/2-3,2,3)}
    if(stop&&c.sp<1){cx.fillStyle='rgba(255,40,30,.9)';cx.fillRect(-L/2-1,-w/2,2,3);cx.fillRect(-L/2-1,w/2-3,2,3)}
    cx.restore()}}
- drawLamps(zoom,t);drawBuses(zoom);
+ drawParcel(zoom);drawLamps(zoom,t);drawBuses(zoom);
  // signals
  for(const s of sigs){const ns=red(s,t,Math.PI/2);cx.fillStyle=ns?'#e33':'#3d3';cx.beginPath();cx.arc(s.p[0],s.p[1],2.5/zoom*devicePixelRatio,0,7);cx.fill()}
  cx.restore();drawPlanes(zoom);
