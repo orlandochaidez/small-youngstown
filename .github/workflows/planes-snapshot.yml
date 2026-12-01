@@ -1,0 +1,31 @@
+name: planes-snapshot
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch planes (Youngstown, 40 nm)
+        run: |
+          UA="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+          CODE=$(curl -s -m 25 -A "$UA" -o planes.tmp -w "%{http_code}" "https://api.adsb.lol/v2/point/41.0998/-80.6496/40" || true)
+          if [ "$CODE" != "200" ]; then
+            CODE=$(curl -s -m 25 -A "$UA" -o planes.tmp -w "%{http_code}" "https://opendata.adsb.fi/api/v2/lat/41.0998/lon/-80.6496/dist/40" || true)
+          fi
+          echo "http=$CODE"
+          if [ "$CODE" = "200" ]; then
+            python3 -c "import json,datetime; d=json.load(open('planes.tmp')); d['ac']=d.get('ac') or d.get('aircraft') or []; d.pop('aircraft',None); d['fetched_at']=datetime.datetime.now(datetime.timezone.utc).isoformat(); json.dump(d, open('planes.json','w'))" && echo ok > ok.flag || true
+          fi
+      - name: Push to data branch
+        if: hashFiles('ok.flag') != ''
+        run: |
+          mkdir out && cp planes.json out/ && cd out
+          git init -q -b data
+          git config user.name "planes-snapshot-bot"
+          git config user.email "planes-snapshot-bot@users.noreply.github.com"
+          git add planes.json && git commit -qm "planes snapshot $(date -u +%FT%TZ)"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data

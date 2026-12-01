@@ -1,0 +1,138 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Small Youngstown · test patch</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/openseadragon/5.0.1/openseadragon.min.js"></script>
+<script src="data.js"></script>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#1b2a24;font-family:Georgia,serif}
+#map{position:fixed;inset:0}#fx{position:fixed;inset:0;pointer-events:none;z-index:2}
+#tint{position:fixed;inset:0;pointer-events:none;z-index:1;mix-blend-mode:multiply;transition:background 2s}
+.card{position:fixed;left:16px;top:16px;z-index:5;background:rgba(245,240,228,.94);color:#23201c;padding:12px 14px;border-radius:6px;box-shadow:0 2px 12px rgba(0,0,0,.3);max-width:260px}
+.card h1{font-size:22px;margin:0 0 4px;font-weight:500}.card p{margin:2px 0;font:12px/1.4 -apple-system,sans-serif;color:#5b5348}
+.card label{font:12px -apple-system,sans-serif;display:block;margin-top:6px}
+.credit{position:fixed;right:8px;bottom:8px;z-index:5;background:rgba(245,240,228,.85);font:10px -apple-system,sans-serif;padding:3px 5px}
+</style></head><body>
+<div id="map"></div><div id="tint"></div><canvas id="fx"></canvas>
+<div class="card"><h1>Small Youngstown</h1>
+<p>Test patch: 800 m around Central Square, from Google's 3D city at a 45° angle. Not illustrated yet.</p>
+<p id="wx">Loading weather…</p>
+<label><input type="checkbox" id="tr" checked> Simulated traffic</label>
+<label><input type="checkbox" id="lt" checked> Real light &amp; weather</label>
+<label><input type="checkbox" id="pl" checked> Live planes <span id="pc"></span></label>
+<label><input type="checkbox" id="rd"> Show streets</label>
+</div>
+<div class="credit">Map data ©Google · © OpenStreetMap contributors · Weather Open-Meteo · Planes adsb.lol</div>
+<script>
+const D=window.YT;
+const v=OpenSeadragon({id:'map',prefixUrl:'https://cdnjs.cloudflare.com/ajax/libs/openseadragon/5.0.1/images/',showNavigationControl:false,
+ tileSources:'map/patch.dzi',maxZoomPixelRatio:2,visibilityRatio:0.6,constrainDuringPan:true,animationTime:0.8});
+const cv=document.getElementById('fx'),cx=cv.getContext('2d');
+function resize(){cv.width=innerWidth*devicePixelRatio;cv.height=innerHeight*devicePixelRatio;cv.style.width=innerWidth+'px';cv.style.height=innerHeight+'px'}
+addEventListener('resize',resize);resize();
+
+// ---- road graph ----
+const roads=D.roads.filter(r=>r.p.length>1).map(r=>{let len=[0];for(let i=1;i<r.p.length;i++)len.push(len[i-1]+Math.hypot(r.p[i][0]-r.p[i-1][0],r.p[i][1]-r.p[i-1][1]));return{...r,len,L:len[len.length-1]}});
+const byNode={};roads.forEach((r,i)=>{[r.ids[0],r.ids[r.ids.length-1]].forEach(n=>(byNode[n]=byNode[n]||[]).push(i));r.ids.forEach(n=>{(r.inner=r.inner||{})[n]=1})});
+const sigs=D.sig.map((s,i)=>({...s,ph:Math.random()*60}));
+const PXM=D.W/800; // px per meter
+function at(r,d){let i=1;while(i<r.len.length-1&&r.len[i]<d)i++;const a=r.p[i-1],b=r.p[i],t=(d-r.len[i-1])/((r.len[i]-r.len[i-1])||1);return[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,Math.atan2(b[1]-a[1],b[0]-a[0])]}
+const COLORS=['#f2f2f0','#1c1c1c','#9ea3a8','#b9bec3','#3a3f46','#7a1f1f','#2c4a78','#e8e1cf','#5a5f55'];
+const weights={trunk:4,primary:4,secondary:3,tertiary:2,residential:1,unclassified:1,primary_link:1,secondary_link:1};
+const pool=[];roads.forEach((r,i)=>{for(let k=0;k<(weights[r.k]||1)*Math.max(1,Math.round(r.L/500));k++)pool.push(i)});
+function hourFactor(){const h=new Date().toLocaleString('en-US',{timeZone:'America/New_York',hour:'numeric',hour12:false})*1;return h<5?.25:h<7?.6:h<9?1:h<15?.75:h<19?1:h<22?.55:.35}
+const cars=[];
+function spawn(){const ri=pool[Math.random()*pool.length|0],r=roads[ri];const fwd=r.o?1:(Math.random()<.5?1:-1);
+ return{ri,dir:fwd,d:Math.random()*r.L,sp:0,max:(r.k.match(/primary|trunk/)?13:9)*PXM*(0.85+Math.random()*.3),c:COLORS[Math.random()*COLORS.length|0],len:(4.3+Math.random()*1.2)*PXM,big:Math.random()<.06}}
+function target(){return Math.round(70*hourFactor())}
+function nextRoad(c){const r=roads[c.ri];const endN=c.dir>0?r.ids[r.ids.length-1]:r.ids[0];const opts=(byNode[endN]||[]).filter(i=>i!==c.ri);
+ if(!opts.length){if(r.o){Object.assign(c,spawn());return}c.dir*=-1;return}
+ const ni=opts[Math.random()*opts.length|0],n=roads[ni];const startHere=n.ids[0]===endN;
+ if(n.o&&!startHere){if(!r.o){c.dir*=-1;return}Object.assign(c,spawn());return}
+ c.ri=ni;c.dir=startHere?1:-1;c.d=startHere?0:n.L}
+function red(s,t,ang){const cyc=(t/1000+s.ph)%60;const ns=Math.abs(Math.sin(ang))>.5;return ns?!(cyc<26):!(cyc>=30&&cyc<56)}
+
+// ---- light & weather ----
+let W={cloud:0,rain:0,code:0},sunAlt=30;
+function sunAltitude(lat,lon,date){const rad=Math.PI/180,d=(date/864e5)-10957.5,g=(357.529+.98560028*d)*rad,q=280.459+.98564736*d,L=(q+1.915*Math.sin(g)+.02*Math.sin(2*g))*rad,e=(23.439-3.6e-7*d)*rad;
+ const ra=Math.atan2(Math.cos(e)*Math.sin(L),Math.cos(L)),dec=Math.asin(Math.sin(e)*Math.sin(L));const gmst=(18.697374558+24.06570982441908*d)%24,lst=(gmst*15+lon)*rad,H=lst-ra;
+ return Math.asin(Math.sin(lat*rad)*Math.sin(dec)+Math.cos(lat*rad)*Math.cos(dec)*Math.cos(H))/rad}
+async function wx(){try{const j=await (await fetch('https://api.open-meteo.com/v1/forecast?latitude=41.0998&longitude=-80.6496&current=temperature_2m,cloud_cover,precipitation,weather_code,is_day&temperature_unit=fahrenheit')).json();
+ W={cloud:j.current.cloud_cover,rain:j.current.precipitation,code:j.current.weather_code,t:j.current.temperature_2m};}catch(e){}
+ sunAlt=sunAltitude(41.0998,-80.6496,Date.now());
+ const local=new Date().toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'});
+ const sky=W.code>=71&&W.code<=77?'snow':W.code>=51?'rain':W.cloud>70?'overcast':W.cloud>30?'partly cloudy':'clear';
+ document.getElementById('wx').textContent=`Youngstown now: ${local}, ${W.t!=null?Math.round(W.t)+'°F, ':''}${sky}${sunAlt<-6?', after dark':''}.`;applyTint()}
+function applyTint(){const el=document.getElementById('tint');if(!document.getElementById('lt').checked){el.style.background='transparent';return}
+ let c;if(sunAlt<-12)c='rgb(70,80,120)';else if(sunAlt<-4)c='rgb(110,110,160)';else if(sunAlt<6)c='rgb(255,190,140)';else c='rgb(255,255,255)';
+ const gray=Math.round(255-W.cloud*.35);el.style.background=`linear-gradient(${c},${c}),rgb(${gray},${gray},${gray+4})`;el.style.backgroundBlendMode='multiply'}
+document.getElementById('lt').onchange=applyTint;wx();setInterval(wx,10*60*1000);
+const flakes=Array.from({length:160},()=>({x:Math.random(),y:Math.random(),s:.5+Math.random()}));
+
+
+// ---- live planes (snapshot every ~5 min by a GitHub Action, dead-reckoned between) ----
+const P=D.proj;const A_=6378137,F_=1/298.257223563,E2=F_*(2-F_);
+function ecef(lat,lon,h){const la=lat*Math.PI/180,lo=lon*Math.PI/180,N=A_/Math.sqrt(1-E2*Math.sin(la)**2);return[(N+h)*Math.cos(la)*Math.cos(lo),(N+h)*Math.cos(la)*Math.sin(lo),(N*(1-E2)+h)*Math.sin(la)]}
+function proj(lat,lon,h){const e=ecef(lat,lon,h),d=[e[0]-P.center[0],e[1]-P.center[1],e[2]-P.center[2]];
+ return[P.W/2+(d[0]*P.right[0]+d[1]*P.right[1]+d[2]*P.right[2])*P.s,P.H/2-(d[0]*P.up[0]+d[1]*P.up[1]+d[2]*P.up[2])*P.s]}
+let planes=[],snapT=0;
+const SPAN={A38:80,B74:68,B77:64,B78:60,A35:65,A33:60,B76:48,A32:35,B73:35,E17:26,E19:28,E75:26,CRJ:23,C17:51,C13:40,KC1:44};
+function span(t){t=t||'';for(const k in SPAN)if(t.startsWith(k))return SPAN[k];return /^(C1|C2|PA|SR|BE|M20|DA)/.test(t)?11:t.startsWith('H')||/^(EC|AS3|R44|B06)/.test(t)?10:20}
+async function loadPlanes(){try{const r=await fetch('https://raw.githubusercontent.com/orlandochaidez/small-youngstown/data/planes.json?t='+Date.now());const j=await r.json();
+ planes=(j.ac||j.aircraft||[]).filter(a=>a.lat&&a.lon&&a.alt_baro!=='ground');snapT=j.fetched_at?Date.parse(j.fetched_at):(j.now||Date.now());
+ document.getElementById('pc').textContent='('+planes.length+' nearby)';}catch(e){}}
+loadPlanes();setInterval(loadPlanes,60*1000);
+function drawPlanes(zoom){if(!document.getElementById('pl').checked)return;const now=Date.now();
+ for(const a of planes){const age=Math.min(600,(now-snapT)/1000+(a.seen_pos||0));const tr=(a.track||0)*Math.PI/180,gs=(a.gs||0)*0.5144;
+  const dn=Math.cos(tr)*gs*age,de=Math.sin(tr)*gs*age;const lat=a.lat+dn/111320,lon=a.lon+de/(111320*Math.cos(a.lat*Math.PI/180));
+  const altM=(typeof a.alt_geom==='number'?a.alt_geom:a.alt_baro||0)*0.3048;
+  const g=proj(lat,lon,P.h);const vis=Math.min(altM,1500); // compress altitude so planes stay over the map
+  const sky=proj(lat,lon,P.h+vis);if(sky[0]<-300||sky[0]>P.W+300||sky[1]<-300||sky[1]>P.H+300){edge(a,sky,zoom);continue;}
+  const g2=proj(lat+Math.cos(tr)*0.001,lon+Math.sin(tr)*0.001/Math.cos(lat*Math.PI/180),P.h);const ang=Math.atan2(g2[1]-g[1],g2[0]-g[0]);
+  const L=span(a.t)*P.s;const minL=26/zoom*devicePixelRatio;const S=Math.max(L,minL);
+  cx.save();cx.translate(g[0],g[1]);cx.rotate(ang);cx.fillStyle='rgba(0,0,0,.18)';plane(S);cx.restore();
+  cx.save();cx.translate(sky[0],sky[1]);cx.rotate(ang);cx.fillStyle='#f4f2ec';cx.strokeStyle='rgba(40,40,50,.6)';cx.lineWidth=1.2/zoom*devicePixelRatio;plane(S,true);cx.restore();
+  cx.fillStyle='rgba(245,240,228,.9)';const fs=12/zoom*devicePixelRatio;cx.font=fs+'px -apple-system,sans-serif';
+  cx.fillText(((a.flight||a.r||'').trim()||a.hex)+' · '+Math.round((a.alt_baro||0)/100)*100+' ft',sky[0]+S*.6,sky[1]-S*.4)}}
+function edge(a,sky,zoom){const cxm=P.W/2,cym=P.H/2,dx=sky[0]-cxm,dy=sky[1]-cym;const k=Math.min((P.W/2-40/zoom)/Math.abs(dx||1e-9),(P.H/2-40/zoom)/Math.abs(dy||1e-9));
+ const x=cxm+dx*k,y=cym+dy*k,ang=Math.atan2(dy,dx),r=7/zoom*devicePixelRatio;cx.save();cx.translate(x,y);cx.rotate(ang);cx.fillStyle='rgba(245,240,228,.85)';cx.beginPath();cx.moveTo(r,0);cx.lineTo(-r,-r*.7);cx.lineTo(-r,r*.7);cx.closePath();cx.fill();cx.restore();
+ const km=Math.hypot(dx,dy)/P.s/1000;cx.fillStyle='rgba(245,240,228,.85)';cx.font=(11/zoom*devicePixelRatio)+'px -apple-system,sans-serif';cx.textAlign=dx>0?'right':'left';
+ cx.fillText('✈ '+((a.flight||'').trim()||a.r||a.hex)+' '+km.toFixed(0)+' km',x-Math.cos(ang)*r*2,y-Math.sin(ang)*r*2-r);cx.textAlign='left'}
+function plane(S,st){cx.beginPath();cx.moveTo(S*.5,0);cx.lineTo(S*.15,-S*.06);cx.lineTo(0,-S*.5);cx.lineTo(-S*.1,-S*.5);cx.lineTo(-S*.05,-S*.06);cx.lineTo(-S*.38,-S*.05);cx.lineTo(-S*.48,-S*.2);cx.lineTo(-S*.52,-S*.2);cx.lineTo(-S*.48,0);
+ cx.lineTo(-S*.52,S*.2);cx.lineTo(-S*.48,S*.2);cx.lineTo(-S*.38,S*.05);cx.lineTo(-S*.05,S*.06);cx.lineTo(-S*.1,S*.5);cx.lineTo(0,S*.5);cx.lineTo(S*.15,S*.06);cx.closePath();cx.fill();if(st)cx.stroke()}
+
+// ---- draw ----
+let last=performance.now();
+function frame(t){const dt=Math.min(.1,(t-last)/1000);last=t;
+ cx.setTransform(1,0,0,1,0,0);cx.clearRect(0,0,cv.width,cv.height);
+ const vp=v.viewport,zoom=vp.viewportToImageZoom(vp.getZoom(true))*devicePixelRatio;
+ const o=vp.imageToViewerElementCoordinates(new OpenSeadragon.Point(0,0));
+ cx.setTransform(zoom,0,0,zoom,o.x*devicePixelRatio,o.y*devicePixelRatio);cx.save();cx.beginPath();cx.rect(0,0,D.W,D.H);cx.clip();
+ if(document.getElementById('rd').checked){cx.strokeStyle='rgba(238,93,74,.7)';cx.lineWidth=3/zoom;roads.forEach(r=>{cx.beginPath();r.p.forEach((p,i)=>i?cx.lineTo(p[0],p[1]):cx.moveTo(p[0],p[1]));cx.stroke()})}
+ const traffic=document.getElementById('tr').checked;
+ if(traffic){while(cars.length<target())cars.push(spawn());if(cars.length>target()+5)cars.pop();
+  const night=document.getElementById('lt').checked&&sunAlt<-4;
+  for(const c of cars){const r=roads[c.ri];let stop=false;const [x,y,a]=at(r,c.d);
+   for(const s of sigs){const dx=s.p[0]-x,dy=s.p[1]-y,dist=Math.hypot(dx,dy);if(dist<6*PXM&&dist>1.5*PXM){const ahead=(dx*Math.cos(a)+dy*Math.sin(a))*c.dir>0;if(ahead&&red(s,t,a)){stop=true;break}}}
+   for(const o2 of cars){if(o2===c||o2.ri!==c.ri||o2.dir!==c.dir)continue;const gap=(o2.d-c.d)*c.dir;if(gap>0&&gap<c.len+2*PXM){stop=true;break}}
+   c.sp+=((stop?0:c.max)-c.sp)*Math.min(1,dt*(stop?4:1.2));c.d+=c.sp*dt*c.dir;
+   if(c.d>r.L||c.d<0){c.d=Math.max(0,Math.min(r.L,c.d));nextRoad(c)}
+   const [X,Y,A]=at(roads[c.ri],c.d);const ang=A+(c.dir<0?Math.PI:0);
+   const side=(roads[c.ri].o?0:1.6*PXM);const ox=Math.cos(ang+Math.PI/2)*side,oy=Math.sin(ang+Math.PI/2)*side;
+   cx.save();cx.translate(X+ox,Y+oy);cx.rotate(ang);const L=c.big?c.len*1.8:c.len,w=1.9*PXM;
+   cx.fillStyle='rgba(0,0,0,.35)';cx.fillRect(-L/2+2,-w/2+3,L,w);
+   cx.fillStyle=c.big?'#f4f1ea':c.c;cx.fillRect(-L/2,-w/2,L,w);
+   cx.fillStyle='rgba(20,30,40,.55)';cx.fillRect(L*.05,-w/2+1,L*.22,w-2);
+   if(night){cx.fillStyle='rgba(255,240,190,.9)';cx.beginPath();cx.arc(L/2,-w/3,2.5,0,7);cx.arc(L/2,w/3,2.5,0,7);cx.fill();
+    const gr=cx.createRadialGradient(L/2,0,0,L/2+6*PXM,0,6*PXM);gr.addColorStop(0,'rgba(255,240,190,.35)');gr.addColorStop(1,'rgba(255,240,190,0)');cx.fillStyle=gr;cx.fillRect(L/2,-3*PXM,6*PXM,6*PXM);
+    cx.fillStyle='rgba(255,40,30,.9)';cx.fillRect(-L/2-1,-w/2,2,3);cx.fillRect(-L/2-1,w/2-3,2,3)}
+   if(stop&&c.sp<1){cx.fillStyle='rgba(255,40,30,.9)';cx.fillRect(-L/2-1,-w/2,2,3);cx.fillRect(-L/2-1,w/2-3,2,3)}
+   cx.restore()}}
+ // signals
+ for(const s of sigs){const ns=red(s,t,Math.PI/2);cx.fillStyle=ns?'#e33':'#3d3';cx.beginPath();cx.arc(s.p[0],s.p[1],2.5/zoom*devicePixelRatio,0,7);cx.fill()}
+ cx.restore();drawPlanes(zoom);
+ // precipitation (screen space)
+ if(document.getElementById('lt').checked&&(W.rain>0||(W.code>=51&&W.code<=99))){cx.setTransform(1,0,0,1,0,0);const snow=W.code>=71&&W.code<=77;
+  cx.strokeStyle='rgba(220,230,255,.5)';cx.fillStyle='rgba(255,255,255,.8)';for(const f of flakes){f.y+=dt*(snow?.05:.9)*f.s;f.x+=dt*(snow?.01:.05);if(f.y>1){f.y=0;f.x=Math.random()}
+   const X=f.x*cv.width,Y=f.y*cv.height;if(snow){cx.beginPath();cx.arc(X,Y,2*f.s,0,7);cx.fill()}else{cx.beginPath();cx.moveTo(X,Y);cx.lineTo(X+3,Y+14);cx.stroke()}}}
+ requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+</script></body></html>
