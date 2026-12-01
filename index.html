@@ -20,6 +20,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1b2a24;font-family:Ge
 <p id="wx">Loading weather…</p>
 <label><input type="checkbox" id="tr" checked> Simulated traffic</label>
 <label><input type="checkbox" id="lt" checked> Real light &amp; weather</label>
+<label><input type="checkbox" id="sn" checked> Snow on roofs <span id="snc"></span></label>
 <label><input type="checkbox" id="sl" checked> Streetlights (on after dusk)</label>
 <label><input type="checkbox" id="bu" checked> Live WRTA buses <span id="bc"></span></label>
 <label><input type="checkbox" id="br"> Bus routes</label>
@@ -74,11 +75,31 @@ function nextRoad(c){if(!c.nx)pickNext(c);const x=c.nx;c.nx=null;c.stopped=0;c.w
 function red(s,t,ang){const cyc=(t/1000+s.ph)%60;const ns=Math.abs(Math.sin(ang))>.5;return ns?!(cyc<26):!(cyc>=30&&cyc<56)}
 
 // ---- light & weather ----
-let W={cloud:0,rain:0,code:0},sunAlt=30;
+let W={cloud:0,rain:0,code:0},sunAlt=30,SD=0; // SD = snow depth on the ground (m), Open-Meteo
+// ---- snow on roofs: OSM building outlines lifted to roof height, loaded only when there's snow ----
+let SB=null,snowCache=null,snowLoading=0;const FORCE_SNOW=/[?&]snow/.test(location.search);
+function snowAmt(){if(FORCE_SNOW)return .12;const falling=W.code>=71&&W.code<=77||W.code===85||W.code===86;return SD>=.005?SD:falling&&W.t<=34?.01:0}
+function loadSnow(){if(snowLoading)return;snowLoading=1;const sc=document.createElement('script');sc.src='snow.js';sc.onload=()=>{const b=window.SNOW.b,list=[];let i=0;
+ while(i<b.length){const n=b[i];let x=b[i+1],y=b[i+2];const pts=new Float32Array(n*2);pts[0]=x;pts[1]=y;let x0=x,x1=x,y0=y,y1=y;
+  for(let k=1;k<n;k++){x+=b[i+1+k*2];y+=b[i+2+k*2];pts[k*2]=x;pts[k*2+1]=y;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
+  list.push({p:pts,x0,x1,y0,y1});i+=1+n*2}
+ list.sort((a,b)=>a.y1-b.y1);SB=list; // back to front, so nearer roofs paint over farther ones
+ const K=1/12,c=document.createElement('canvas');c.width=Math.ceil(D.W*K);c.height=Math.ceil(D.H*K);const q=c.getContext('2d');q.setTransform(K,0,0,K,0,0);
+ q.fillStyle='#f4f7fb';for(const r of SB){q.beginPath();for(let k=0;k<r.p.length;k+=2)k?q.lineTo(r.p[k],r.p[k+1]):q.moveTo(r.p[k],r.p[k+1]);q.fill()}snowCache=c};document.head.appendChild(sc)}
+function drawSnow(zoom){const amt=snowAmt();document.getElementById('snc').textContent=amt?'('+(FORCE_SNOW&&!SD?'preview':Math.round(amt*39.37*10)/10+' in on the ground')+')':'(none right now)';
+ if(!amt||!document.getElementById('sn').checked)return;if(!SB){loadSnow();return}
+ const a=Math.min(.9,.55+amt*4);cx.save();
+ cx.globalAlpha=Math.min(.22,amt*3);cx.fillStyle='#fff';cx.fillRect(0,0,D.W,D.H); // light dusting on the ground
+ cx.globalAlpha=a;if(zoom<.3&&snowCache){cx.drawImage(snowCache,0,0,D.W,D.H)}else{
+  const vp=v.viewport,b=vp.viewportToImageRectangle(vp.getBounds(true)),X0=b.x,Y0=b.y,X1=b.x+b.width,Y1=b.y+b.height;
+  cx.fillStyle='#f4f7fb';cx.strokeStyle='rgba(150,165,185,.6)';cx.lineWidth=1/zoom*devicePixelRatio;
+  for(const r of SB){if(r.x1<X0||r.x0>X1||r.y1<Y0||r.y0>Y1)continue;cx.beginPath();for(let k=0;k<r.p.length;k+=2)k?cx.lineTo(r.p[k],r.p[k+1]):cx.moveTo(r.p[k],r.p[k+1]);cx.closePath();cx.fill();cx.stroke()}}
+ cx.restore()}
 function sunAltitude(lat,lon,date){const rad=Math.PI/180,d=(date/864e5)-10957.5,g=(357.529+.98560028*d)*rad,q=280.459+.98564736*d,L=(q+1.915*Math.sin(g)+.02*Math.sin(2*g))*rad,e=(23.439-3.6e-7*d)*rad;
  const ra=Math.atan2(Math.cos(e)*Math.sin(L),Math.cos(L)),dec=Math.asin(Math.sin(e)*Math.sin(L));const gmst=(18.697374558+24.06570982441908*d)%24,lst=(gmst*15+lon)*rad,H=lst-ra;
  return Math.asin(Math.sin(lat*rad)*Math.sin(dec)+Math.cos(lat*rad)*Math.cos(dec)*Math.cos(H))/rad}
-async function wx(){try{const j=await (await fetch('https://api.open-meteo.com/v1/forecast?latitude=41.0998&longitude=-80.6496&current=temperature_2m,cloud_cover,precipitation,weather_code,is_day&temperature_unit=fahrenheit')).json();
+async function wx(){try{const j=await (await fetch('https://api.open-meteo.com/v1/forecast?latitude=41.0998&longitude=-80.6496&current=temperature_2m,cloud_cover,precipitation,weather_code,is_day&hourly=snow_depth&past_days=1&forecast_days=1&timezone=GMT&temperature_unit=fahrenheit')).json();
+ {const k=j.hourly.time.indexOf(new Date().toISOString().slice(0,13)+':00');SD=k>=0?j.hourly.snow_depth[k]||0:0;}
  W={cloud:j.current.cloud_cover,rain:j.current.precipitation,code:j.current.weather_code,t:j.current.temperature_2m};}catch(e){}
  sunAlt=/[?&]night/.test(location.search)?-15:sunAltitude(41.0998,-80.6496,Date.now());
  const local=new Date().toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'});
@@ -187,6 +208,7 @@ function frame(t){const dt=Math.min(.1,(t-last)/1000);last=t;
  const vp=v.viewport,zoom=vp.viewportToImageZoom(vp.getZoom(true))*devicePixelRatio;
  const o=vp.imageToViewerElementCoordinates(new OpenSeadragon.Point(0,0));
  cx.setTransform(zoom,0,0,zoom,o.x*devicePixelRatio,o.y*devicePixelRatio);cx.save();cx.beginPath();cx.rect(0,0,D.W,D.H);cx.clip();
+ drawSnow(zoom);
  if(document.getElementById('rd').checked){cx.strokeStyle='rgba(238,93,74,.7)';cx.lineWidth=3/zoom;roads.forEach(r=>{cx.beginPath();r.p.forEach((p,i)=>i?cx.lineTo(p[0],p[1]):cx.moveTo(p[0],p[1]));cx.stroke()})}
  const traffic=document.getElementById('tr').checked;
  if(traffic){while(cars.length<target())cars.push(spawn());if(cars.length>target()+5)cars.pop();
