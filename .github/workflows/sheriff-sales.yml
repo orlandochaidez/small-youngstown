@@ -1,0 +1,26 @@
+name: sheriff-sales
+# Checks Mahoning County's Sheriff Sales page twice a day; when a new sale list (PDF) is posted,
+# parses it, attaches parcel outlines from the county GIS, and commits sheriff.json for the map layer.
+on:
+  schedule:
+    - cron: "17 12,22 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pdftotext
+        run: sudo apt-get install -y -qq poppler-utils >/dev/null
+      - name: Sync sale lists
+        run: python3 tools/sheriff_sync.py sheriff.json
+      - name: Commit if changed
+        run: |
+          git config user.name "sheriff-sales-bot"
+          git config user.email "sheriff-sales-bot@users.noreply.github.com"
+          git add sheriff.json
+          if git diff --cached --quiet; then echo "no change"; exit 0; fi
+          git commit -qm "sheriff sale lists $(date -u +%F)"
+          git pull -q --rebase origin main && git push -q origin HEAD:main

@@ -16,7 +16,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1b2a24;font-family:Ge
 @media(max-width:640px){.compass{top:auto;bottom:46px;right:8px;width:64px}.compass svg{width:64px;height:64px}.compass div{display:none}}
 .pc{position:fixed;left:16px;bottom:34px;z-index:6;background:rgba(245,240,228,.97);color:#23201c;padding:12px 14px 10px;border-radius:6px;box-shadow:0 2px 14px rgba(0,0,0,.35);width:300px;max-width:calc(100vw - 32px);max-height:calc(100vh - 120px);overflow:auto;font:13px -apple-system,sans-serif;display:none}.pc h3{font:600 11px -apple-system,sans-serif;text-transform:uppercase;letter-spacing:.05em;color:#6b6458;margin:10px 0 3px}.pc .est{font-size:18px;font-weight:700}.pc .cmp td{font-size:12px}
 .pc h2{font:600 16px Georgia,serif;margin:0 22px 2px 0}.pc .x{position:absolute;right:8px;top:6px;border:0;background:none;font-size:18px;cursor:pointer;color:#555}.pc .sub{color:#6b6458;font-size:12px;margin-bottom:8px}
-.pc table{width:100%;border-collapse:collapse}.pc td{padding:2px 0;vertical-align:top}.pc td:first-child{color:#6b6458;width:42%}.pc .tag{display:inline-block;background:#c8372d;color:#fff;border-radius:3px;padding:1px 6px;font-size:11px;font-weight:600;margin:4px 4px 0 0}.pc .tag.g{background:#4f7a3a}.tag.o{background:#e8701a}.vnav{display:flex;justify-content:space-between;align-items:center;margin-top:8px;padding-top:8px;border-top:1px solid rgba(0,0,0,.1);font-size:12px;color:#6b6458}.vnav button{border:0;background:#e8701a;color:#fff;border-radius:4px;padding:5px 10px;font:600 12px -apple-system,sans-serif;cursor:pointer}.pc a{color:#23201c}
+.pc table{width:100%;border-collapse:collapse}.pc td{padding:2px 0;vertical-align:top}.pc td:first-child{color:#6b6458;width:42%}.pc .tag{display:inline-block;background:#c8372d;color:#fff;border-radius:3px;padding:1px 6px;font-size:11px;font-weight:600;margin:4px 4px 0 0}.pc .tag.ss{background:#e0245e}.pc .ssbox{margin-top:8px;padding-top:6px;border-top:1px solid rgba(0,0,0,.12)}.pc .ssbox h3{margin:0 0 4px}.pc .ssbox div{margin:2px 0}.pc .tag.g{background:#4f7a3a}.tag.o{background:#e8701a}.vnav{display:flex;justify-content:space-between;align-items:center;margin-top:8px;padding-top:8px;border-top:1px solid rgba(0,0,0,.1);font-size:12px;color:#6b6458}.vnav button{border:0;background:#e8701a;color:#fff;border-radius:4px;padding:5px 10px;font:600 12px -apple-system,sans-serif;cursor:pointer}.pc a{color:#23201c}
 @media(max-width:640px){.pc{left:8px;right:8px;bottom:8px;width:auto;max-height:58vh}}
 .srch{position:fixed;top:16px;left:50%;transform:translateX(-50%);width:320px;z-index:7;font:14px -apple-system,sans-serif}
 .srch input{width:100%;box-sizing:border-box;padding:9px 12px 9px 32px;border:0;border-radius:6px;background:rgba(245,240,228,.96) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%236b6458' stroke-width='2'%3E%3Ccircle cx='7' cy='7' r='5'/%3E%3Cpath d='M11 11l4 4'/%3E%3C/svg%3E") no-repeat 10px center;box-shadow:0 2px 12px rgba(0,0,0,.3);font-size:16px;color:#23201c;outline:none}
@@ -40,6 +40,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1b2a24;font-family:Ge
 <label><input type="checkbox" id="sg"> Traffic light dots</label>
 <label><input type="checkbox" id="rd"> Show streets</label>
 <label><input type="checkbox" id="vb"> Vacant buildings <span id="vbc"></span></label>
+<label><input type="checkbox" id="ss"> Sheriff sales <span id="ssc"></span></label>
 <label><input type="checkbox" id="pk" checked> Tap a building or lot for property info</label>
 </div></div>
 <div class="compass" id="cmp"><svg width="84" height="84" viewBox="-50 -50 100 100"><g id="cmpr">
@@ -206,6 +207,13 @@ async function pickAt(ix,iy,ground){const id=++pcReq;let above=0,hit=null;
   loadVac().then(()=>{if(id!==pcReq)return;const i=VACid.get(a.PARCEL_ID);if(i===undefined)return;const r=VAC[i],t=document.getElementById('pctags');if(!t)return;
    t.insertAdjacentHTML('afterbegin','<span class="tag o">Vacant building · city survey '+(r.yr||'')+'</span>'+(r.cv?'<span class="tag">Open code violation</span>':''));
    if(document.getElementById('vb').checked)t.insertAdjacentHTML('afterend','<div class="vnav"><button onclick="goVac('+(i-1)+')">◀ Prev</button><span>Vacant '+(i+1)+' of '+VAC.length.toLocaleString('en-US')+(r.nb?' · '+esc(r.nb):'')+'</span><button onclick="goVac('+(i+1)+')">Next ▶</button></div>')});
+  loadSS().then(()=>{if(id!==pcReq)return;const i=SSid.get(a.PARCEL_ID);if(i===undefined)return;const r=SS[i],t=document.getElementById('pctags');if(!t)return;
+   t.insertAdjacentHTML('afterbegin','<span class="tag ss">Sheriff sale · '+ssDate(r.date)+'</span>');
+   t.insertAdjacentHTML('afterend','<div class="ssbox"><h3>Sheriff sale</h3><div><b>'+ssDate(r.date)+'</b>, 1:30 PM, Commissioners\' Hearing Room (courthouse basement)</div>'+
+    '<div>Case '+esc(r.case)+(r.status?' · <b>'+esc(r.status)+'</b>':'')+'</div>'+(r.owed?'<div>Owed to the county (judgment): <b>'+esc(r.owed)+'</b> plus costs</div>':'')+
+    (r.desc?'<div class="sub">As listed: '+esc(r.desc)+'</div>':'')+(r.np>1?'<div class="sub">Sold together with '+(r.np-1)+' other parcel'+(r.np>2?'s':'')+'.</div>':'')+
+    '<div><a href="'+esc(r.src)+'" target="_blank" rel="noopener">Official sale list (PDF)</a></div>'+
+    (document.getElementById('ss').checked&&SS.length>1?'<div class="vnav"><button onclick="goSS('+(i-1)+')">◀ Prev</button><span>Sale lot '+(i+1)+' of '+SS.length+'</span><button onclick="goSS('+(i+1)+')">Next ▶</button></div>':'')+'</div>')});
  }catch(e){if(id===pcReq)card.innerHTML='<button class="x" onclick="closePC()">×</button><div class="sub">Couldn\'t reach the county\'s property records just now.</div>'}}
 
 // ---- search: address or owner name -> fly to the parcel and open its card ----
@@ -227,6 +235,24 @@ async function runSearch(){const t=qi.value.trim().toUpperCase().replace(/'/g,"'
 qr.addEventListener('click',e=>{const li=e.target.closest('li[data-i]');if(li)goTo(qRes[+li.dataset.i])});
 function goTo(r){qr.hidden=true;qi.blur();const vp=v.viewport;vp.zoomTo(vp.imageToViewportZoom(innerWidth<=640?0.45:0.6));vp.panTo(vp.imageToViewportCoordinates(r.p[0],r.p[1]+(innerWidth<=640?120:0)));
  document.getElementById('card').classList.add('min');pickAt(r.p[0],r.p[1],true)}
+
+// ---- sheriff sales: county tax-foreclosure sale lists, parsed into sheriff.json by a GitHub Action (tools/sheriff_sync.py) ----
+let SS=null,SSid=new Map(),ssP=null,SSoff=0,SSmeta=null;
+function ssDate(d){const [y,m,dd]=d.split('-').map(Number);return new Date(y,m-1,dd).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric'})}
+function loadSS(){if(ssP)return ssP;ssP=(async()=>{const j=await (await fetch('sheriff.json?t='+Math.floor(Date.now()/3.6e6))).json();SSmeta=j;const out=[];SSoff=0;
+ for(const s of j.sales||[])for(const it of s.items||[]){for(const pc of it.parcels||[]){if(!pc.rings||!pc.rings.length){SSoff++;continue}
+  const rings=pc.rings.map(r=>r.map(([lo,la])=>proj(la,lo,gH(la,lo))));const R=rings[0];let x=0,y=0;R.forEach(q=>{x+=q[0];y+=q[1]});x/=R.length;y/=R.length;
+  if(x<0||y<0||x>D.W||y>D.H){SSoff++;continue}out.push({id:pc.id,p:[x,y],rings,ad:pc.addr,date:s.date,src:s.src,case:it.case,owed:it.owed,desc:it.desc,status:it.status,np:it.parcels.length})}}
+ out.sort((a,b)=>a.date.localeCompare(b.date)||a.ad.localeCompare(b.ad));SS=out;out.forEach((r,i)=>SSid.set(r.id,i));
+ const el=document.getElementById('ssc'),up=(j.upcoming||[]).map(d=>ssDate(d).replace(/, \d{4}$/,'').replace(/^\w+, /,''));
+ el.textContent=out.length?'('+out.length+' on map'+(SSoff?', '+SSoff+' elsewhere in the county':'')+')':(j.sales&&j.sales.length?'(none in this area'+(SSoff?'; '+SSoff+' elsewhere in the county':'')+')':'(lists for '+(up.join(' & ')||'the next sale')+' not posted yet)')})().catch(e=>{ssP=null;SS=[]});return ssP}
+loadSS();document.getElementById('ss').addEventListener('change',e=>{if(e.target.checked){ssP=null;loadSS().then(()=>{if(SS.length)goSS(0)})}});
+function goSS(i){if(!SS||!SS.length)return;i=(i+SS.length)%SS.length;const r=SS[i],vp=v.viewport;
+ vp.zoomTo(vp.imageToViewportZoom(innerWidth<=640?0.45:0.6));vp.panTo(vp.imageToViewportCoordinates(r.p[0],r.p[1]+(innerWidth<=640?120:0)));document.getElementById('card').classList.add('min');pickAt(r.p[0],r.p[1],true)}
+function drawSS(zoom){if(!SS||!SS.length||!document.getElementById('ss').checked)return;const k=DPR/zoom;cx.save();
+ if(zoom<0.25){cx.fillStyle='#e0245e';cx.strokeStyle='#fff';cx.lineWidth=1.5*k;const R=5*k;for(const r of SS){cx.beginPath();cx.moveTo(r.p[0],r.p[1]-R);cx.lineTo(r.p[0]+R,r.p[1]);cx.lineTo(r.p[0],r.p[1]+R);cx.lineTo(r.p[0]-R,r.p[1]);cx.closePath();cx.fill();cx.stroke()}}
+ else{cx.fillStyle='rgba(224,36,94,.25)';cx.strokeStyle='#e0245e';cx.lineWidth=3*k;cx.beginPath();for(const r of SS)for(const g of r.rings)g.forEach((q,i)=>i?cx.lineTo(q[0],q[1]):cx.moveTo(q[0],q[1]));cx.fill();cx.stroke()}
+ cx.restore()}
 
 // ---- vacant buildings: City of Youngstown RPIS property survey (YNDC/YSU), live ----
 let VAC=null,VACid=new Map(),vacP=null;
@@ -459,7 +485,7 @@ function frame(t){const raw=t-last,dt=Math.min(.1,raw/1000);last=t;
     cx.fillStyle='rgba(255,40,30,.9)';cx.fillRect(-L/2-1,-w/2,2,3);cx.fillRect(-L/2-1,w/2-3,2,3)}
    if(stop&&c.sp<1){cx.fillStyle='rgba(255,40,30,.9)';cx.fillRect(-L/2-1,-w/2,2,3);cx.fillRect(-L/2-1,w/2-3,2,3)}
    cx.restore()}}
- drawTrains(zoom,dt,t);drawVac(zoom);drawParcel(zoom);drawLamps(zoom,t);drawBuses(zoom);
+ drawTrains(zoom,dt,t);drawVac(zoom);drawSS(zoom);drawParcel(zoom);drawLamps(zoom,t);drawBuses(zoom);
  // signals
  if(document.getElementById('sg').checked)for(const s of sigs){const ns=red(s,t,Math.PI/2);cx.fillStyle=ns?'#e33':'#3d3';cx.beginPath();cx.arc(s.p[0],s.p[1],2.5/zoom*DPR,0,7);cx.fill()}
  cx.restore();drawPlanes(zoom);
