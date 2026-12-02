@@ -31,10 +31,11 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1b2a24;font-family:Ge
 <p id="wx">Loading weather…</p>
 <label><input type="checkbox" id="tr" checked> Simulated traffic</label>
 <label><input type="checkbox" id="lt" checked> Real light &amp; weather</label>
-<label><input type="checkbox" id="sn" checked> Snow on roofs <span id="snc"></span></label>
+<label><input type="checkbox" id="sn"> Snow on roofs <span id="snc"></span></label>
 <label><input type="checkbox" id="sl" checked> Streetlights (on after dusk)</label>
 <label><input type="checkbox" id="bu" checked> Live WRTA buses <span id="bc"></span></label>
 <label><input type="checkbox" id="br"> Bus routes</label>
+<label><input type="checkbox" id="tn" checked> Freight trains <span class="sub">(simulated on the real tracks)</span></label>
 <label><input type="checkbox" id="pl"> Live planes <span id="pc"></span></label>
 <label><input type="checkbox" id="sg"> Traffic light dots</label>
 <label><input type="checkbox" id="rd"> Show streets</label>
@@ -55,17 +56,20 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1b2a24;font-family:Ge
  document.getElementById('cardx').onclick=e=>{e.stopPropagation();c.classList.add('min');localStorage.setItem('sy-menu','min')};
  c.addEventListener('click',()=>{if(c.classList.contains('min')){c.classList.remove('min');localStorage.setItem('sy-menu','open')}})})();
 
+const DPR=Math.min(2,window.devicePixelRatio||1); // cap canvas resolution: a 3x phone canvas is 2.25x the pixels for no visible gain
+(()=>{let S={};try{S=JSON.parse(localStorage.getItem('sy-tg')||'{}')}catch(e){}document.querySelectorAll('#card input[type=checkbox]').forEach(b=>{if(b.id in S)b.checked=S[b.id];b.addEventListener('change',()=>{S[b.id]=b.checked;localStorage.setItem('sy-tg',JSON.stringify(S))})})})();
 const D=window.YT;
 const v=OpenSeadragon({id:'map',prefixUrl:'https://cdnjs.cloudflare.com/ajax/libs/openseadragon/5.0.1/images/',showNavigationControl:false,gestureSettingsMouse:{clickToZoom:false},
  tileSources:'map/patch.dzi',maxZoomPixelRatio:2,visibilityRatio:0.6,constrainDuringPan:true,animationTime:0.8});
 const cv=document.getElementById('fx'),cx=cv.getContext('2d');
-function resize(){cv.width=innerWidth*devicePixelRatio;cv.height=innerHeight*devicePixelRatio;cv.style.width=innerWidth+'px';cv.style.height=innerHeight+'px'}
+function resize(){cv.width=innerWidth*DPR;cv.height=innerHeight*DPR;cv.style.width=innerWidth+'px';cv.style.height=innerHeight+'px'}
 addEventListener('resize',resize);resize();
 
 // ---- road graph ----
-const roads=D.roads.filter(r=>r.p.length>1).map(r=>{let len=[0];for(let i=1;i<r.p.length;i++)len.push(len[i-1]+Math.hypot(r.p[i][0]-r.p[i-1][0],r.p[i][1]-r.p[i-1][1]));return{...r,len,L:len[len.length-1]}});
+const roads=D.roads.map((r,oi)=>({...r,oi})).filter(r=>r.p.length>1).map(r=>{let len=[0];for(let i=1;i<r.p.length;i++)len.push(len[i-1]+Math.hypot(r.p[i][0]-r.p[i-1][0],r.p[i][1]-r.p[i-1][1]));return{...r,len,L:len[len.length-1]}});
 const byNode={};roads.forEach((r,i)=>{[r.ids[0],r.ids[r.ids.length-1]].forEach(n=>(byNode[n]=byNode[n]||[]).push(i));r.ids.forEach(n=>{(r.inner=r.inner||{})[n]=1})});
 const sigs=D.sig.map((s,i)=>({...s,ph:Math.random()*60}));
+roads.forEach(r=>{const b=[1e9,1e9,-1e9,-1e9];r.p.forEach(([x,y])=>{b[0]=Math.min(b[0],x);b[1]=Math.min(b[1],y);b[2]=Math.max(b[2],x);b[3]=Math.max(b[3],y)});r.sg=sigs.filter(s=>s.p[0]>b[0]-60&&s.p[0]<b[2]+60&&s.p[1]>b[1]-60&&s.p[1]<b[3]+60&&r.p.some(q=>Math.hypot(q[0]-s.p[0],q[1]-s.p[1])<60))});
 const PXM=(D.proj&&D.proj.s)||D.W/800;let DPM=0; // px per meter
 function at(r,d){let i=1;while(i<r.len.length-1&&r.len[i]<d)i++;const a=r.p[i-1],b=r.p[i],t=(d-r.len[i-1])/((r.len[i]-r.len[i-1])||1);return[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,Math.atan2(b[1]-a[1],b[0]-a[0])]}
 const COLORS=['#f2f2f0','#1c1c1c','#9ea3a8','#b9bec3','#3a3f46','#7a1f1f','#2c4a78','#e8e1cf','#5a5f55'];
@@ -88,7 +92,8 @@ function pickNext(c){const r=roads[c.ri];const endN=c.dir>0?r.ids[r.ids.length-1
   .filter(o=>!(r.k.startsWith('motorway')&&!roads[o.i].k.startsWith('motorway'))); // leave freeways only by ramps
  if(!opts.length){c.nx={dead:1};return}const o=opts[Math.random()*opts.length|0],n=roads[o.i],d2=o.sh?1:-1;
  const h1=endHeading(r,c.dir),h2=endHeading(n,-d2);let turn=Math.abs(((h2-h1+Math.PI*3)%(Math.PI*2))-Math.PI);c.nx={i:o.i,dir:d2,turn}}
-function target(){return Math.round(Math.min(600,70*(D.W*D.H)/(5120*5120))*hourFactor())}
+function target(){return Math.round(Math.min(600,70*(D.W*D.H)/(5120*5120))*hourFactor()*Q)}
+let Q=1,ema=16,slowT=0,fastT=0; // auto quality: fewer cars when the device is struggling
 function nextRoad(c){if(!c.nx)pickNext(c);const x=c.nx;c.nx=null;c.stopped=0;c.wait=0;
  if(x.dead){if(roads[c.ri].o){Object.assign(c,spawn());return}c.dir*=-1;return} // dead end: turn around (or respawn on a one-way)
  const n=roads[x.i];c.ri=x.i;c.dir=x.dir;c.d=x.dir>0?0:n.L;c.max=spd(n.k)*PXM*(0.85+Math.random()*.3)}
@@ -97,7 +102,7 @@ function red(s,t,ang){const cyc=(t/1000+s.ph)%60;const ns=Math.abs(Math.sin(ang)
 // ---- light & weather ----
 let W={cloud:0,rain:0,code:0},sunAlt=30,SD=0; // SD = snow depth on the ground (m), Open-Meteo
 // ---- snow on roofs: OSM building outlines lifted to roof height, loaded only when there's snow ----
-const snowCbs=[];let SB=null,snowCache=null,snowLoading=0;const FORCE_SNOW=/[?&]snow/.test(location.search);
+const snowCbs=[];let snowFar=null,SB=null,snowCache=null,snowLoading=0;const FORCE_SNOW=/[?&]snow/.test(location.search);
 function snowAmt(){if(FORCE_SNOW)return .12;const falling=W.code>=71&&W.code<=77||W.code===85||W.code===86;return SD>=.005?SD:falling&&W.t<=34?.01:0}
 function loadSnow(cb){if(SB){cb&&cb();return}if(cb)snowCbs.push(cb);if(snowLoading)return;snowLoading=1;const sc=document.createElement('script');sc.src='snow.js?v=2';sc.onload=()=>{const b=window.SNOW.b,o=window.SNOW.v===2?1:0,list=[];let i=0;
  while(i<b.length){const n=b[i],bh=o?b[i+1]:7;let x=b[i+1+o],y=b[i+2+o];const pts=new Float32Array(n*2);pts[0]=x;pts[1]=y;let x0=x,x1=x,y0=y,y1=y;
@@ -105,14 +110,15 @@ function loadSnow(cb){if(SB){cb&&cb();return}if(cb)snowCbs.push(cb);if(snowLoadi
   list.push({p:pts,h:bh,x0,x1,y0,y1});i+=1+o+n*2}
  list.sort((a,b)=>a.y1-b.y1);SB=list; // back to front, so nearer roofs paint over farther ones
  const K=1/12,c=document.createElement('canvas');c.width=Math.ceil(D.W*K);c.height=Math.ceil(D.H*K);const q=c.getContext('2d');q.setTransform(K,0,0,K,0,0);
- q.fillStyle='#f4f7fb';for(const r of SB){q.beginPath();for(let k=0;k<r.p.length;k+=2)k?q.lineTo(r.p[k],r.p[k+1]):q.moveTo(r.p[k],r.p[k+1]);q.fill()}snowCache=c;snowCbs.splice(0).forEach(f=>f())};document.head.appendChild(sc)}
+ q.fillStyle='#f4f7fb';for(const r of SB){q.beginPath();for(let k=0;k<r.p.length;k+=2)k?q.lineTo(r.p[k],r.p[k+1]):q.moveTo(r.p[k],r.p[k+1]);q.fill()}snowCache=c;
+ const c2=document.createElement('canvas');c2.width=Math.ceil(D.W/32);c2.height=Math.ceil(D.H/32);c2.getContext('2d').drawImage(c,0,0,c2.width,c2.height);snowFar=c2;buildOcc();snowCbs.splice(0).forEach(f=>f())};document.head.appendChild(sc)}
 function drawSnow(zoom){const amt=snowAmt();document.getElementById('snc').textContent=amt?'('+(FORCE_SNOW&&!SD?'preview':Math.round(amt*39.37*10)/10+' in on the ground')+')':'(none right now)';
  if(!amt||!document.getElementById('sn').checked)return;if(!SB){loadSnow();return}
  const a=Math.min(.9,.55+amt*4);cx.save();
  cx.globalAlpha=Math.min(.22,amt*3);cx.fillStyle='#fff';cx.fillRect(0,0,D.W,D.H); // light dusting on the ground
- cx.globalAlpha=a;if(zoom<.3&&snowCache){cx.drawImage(snowCache,0,0,D.W,D.H)}else{
+ cx.globalAlpha=a;if(zoom<.1&&snowFar){cx.drawImage(snowFar,0,0,D.W,D.H)}else if(zoom<.3&&snowCache){cx.drawImage(snowCache,0,0,D.W,D.H)}else{
   const vp=v.viewport,b=vp.viewportToImageRectangle(vp.getBounds(true)),X0=b.x,Y0=b.y,X1=b.x+b.width,Y1=b.y+b.height;
-  cx.fillStyle='#f4f7fb';cx.strokeStyle='rgba(150,165,185,.6)';cx.lineWidth=1/zoom*devicePixelRatio;
+  cx.fillStyle='#f4f7fb';cx.strokeStyle='rgba(150,165,185,.6)';cx.lineWidth=1/zoom*DPR;
   for(const r of SB){if(r.x1<X0||r.x0>X1||r.y1<Y0||r.y0>Y1)continue;cx.beginPath();for(let k=0;k<r.p.length;k+=2)k?cx.lineTo(r.p[k],r.p[k+1]):cx.moveTo(r.p[k],r.p[k+1]);cx.closePath();cx.fill();cx.stroke()}}
  cx.restore()}
 function sunAltitude(lat,lon,date){const rad=Math.PI/180,d=(date/864e5)-10957.5,g=(357.529+.98560028*d)*rad,q=280.459+.98564736*d,L=(q+1.915*Math.sin(g)+.02*Math.sin(2*g))*rad,e=(23.439-3.6e-7*d)*rad;
@@ -139,8 +145,15 @@ const lamps=[];roads.forEach(r=>{const cfg=LSP[r.k]||[50,0],step=cfg[0]*PXM,off=
   for(const sd of sides){const nx=-Math.sin(a)*off*sd,ny=Math.cos(a)*off*sd;lamps.push({x:x+nx,y:y+ny,th:-1+Math.random()*4.5,f:Math.random()<.004})}}});
 const glow=document.createElement('canvas');glow.width=glow.height=64;{const g=glow.getContext('2d'),gr=g.createRadialGradient(32,32,0,32,32,32);
  gr.addColorStop(0,'rgba(255,236,190,1)');gr.addColorStop(.08,'rgba(255,226,170,.95)');gr.addColorStop(.25,'rgba(255,196,120,.35)');gr.addColorStop(.6,'rgba(255,170,90,.08)');gr.addColorStop(1,'rgba(255,160,80,0)');g.fillStyle=gr;g.fillRect(0,0,64,64)}
+let lampC=null,lampK={};
 function drawLamps(zoom,t){if(!document.getElementById('sl').checked)return;const dark=-sunAlt;
- if(dark<-3.5)return;const sr=14*PXM*zoom/devicePixelRatio,R=Math.max(14*PXM,4.5/zoom*devicePixelRatio),fade=Math.max(.75,Math.min(1,sr/9));const vp=v.viewport,b=vp.viewportToImageRectangle(vp.getBounds(true));
+ if(dark<-3.5)return;
+ if(zoom<.2){ // zoomed out: thousands of glows -> one cached picture, redrawn only when the zoom or darkness really changes
+  const R=Math.max(14*PXM,4.5/zoom*DPR),fade=Math.max(.75,Math.min(1,14*PXM*zoom/DPR/9));
+  if(!lampC||Math.abs(Math.log(R/lampK.R))>.25||Math.abs(dark-lampK.dark)>.25||lampK.occ!==!!OCC){const K=1/16;if(!lampC){lampC=document.createElement('canvas');lampC.width=Math.ceil(D.W*K);lampC.height=Math.ceil(D.H*K)}
+   const q=lampC.getContext('2d');q.setTransform(1,0,0,1,0,0);q.clearRect(0,0,lampC.width,lampC.height);q.setTransform(K,0,0,K,0,0);q.globalCompositeOperation='lighter';
+   for(const l of lamps){if(l.hid)continue;const k=Math.max(0,Math.min(1,(dark-l.th)/1.5));if(!k)continue;q.globalAlpha=k*.9*fade;q.drawImage(glow,l.x-R,l.y-R,R*2,R*2)}lampK={R,dark,occ:!!OCC}}
+  cx.save();cx.globalCompositeOperation='lighter';cx.drawImage(lampC,0,0,D.W,D.H);cx.restore();return}const sr=14*PXM*zoom/DPR,R=Math.max(14*PXM,4.5/zoom*DPR),fade=Math.max(.75,Math.min(1,sr/9));const vp=v.viewport,b=vp.viewportToImageRectangle(vp.getBounds(true));
  const x0=b.x-R,y0=b.y-R,x1=b.x+b.width+R,y1=b.y+b.height+R;const stride=1;
  cx.save();cx.globalCompositeOperation='lighter';for(let i=0;i<lamps.length;i+=stride){const l=lamps[i];if(l.hid)continue;if(l.x<x0||l.x>x1||l.y<y0||l.y>y1)continue;
   let k=Math.max(0,Math.min(1,(dark-l.th)/1.5));if(!k)continue;if(l.f&&Math.sin(t/90+i)>.6)k*=.25;
@@ -226,7 +239,7 @@ function loadVac(){if(vacP)return vacP;vacP=(async()=>{const U='https://services
 document.getElementById('vb').addEventListener('change',e=>{if(e.target.checked)loadVac()});
 function goVac(i){if(!VAC||!VAC.length)return;i=(i+VAC.length)%VAC.length;const r=VAC[i],vp=v.viewport;
  vp.zoomTo(vp.imageToViewportZoom(innerWidth<=640?0.45:0.6));vp.panTo(vp.imageToViewportCoordinates(r.p[0],r.p[1]+(innerWidth<=640?120:0)));pickAt(r.p[0],r.p[1],true)}
-function drawVac(zoom){if(!VAC||!document.getElementById('vb').checked)return;const k=devicePixelRatio/zoom;cx.save();
+function drawVac(zoom){if(!VAC||!document.getElementById('vb').checked)return;const k=DPR/zoom;cx.save();
  if(zoom<0.25){cx.fillStyle='#ff7a1a';cx.strokeStyle='rgba(40,20,0,.8)';cx.lineWidth=1.2*k;const R=3.5*k;cx.beginPath();for(const r of VAC){cx.moveTo(r.p[0]+R,r.p[1]);cx.arc(r.p[0],r.p[1],R,0,7)}cx.fill();cx.stroke()}
  else{cx.fillStyle='rgba(255,122,26,.28)';cx.strokeStyle='#ff7a1a';cx.lineWidth=2.5*k;cx.setLineDash([6*k,4*k]);cx.beginPath();for(const r of VAC)for(const g of r.rings)g.forEach((q,i)=>i?cx.lineTo(q[0],q[1]):cx.moveTo(q[0],q[1]));cx.fill('evenodd');cx.stroke()}
  cx.restore()}
@@ -269,9 +282,9 @@ async function enrich(a,f,id){const box=()=>id===pcReq?document.getElementById('
 function closePC(){pcReq++;parcel=null;document.getElementById('pcard').style.display='none'}
 v.addHandler('canvas-click',e=>{if(!e.quick||!document.getElementById('pk').checked)return;const ip=v.viewport.viewerElementToImageCoordinates(e.position);
  if(ip.x<0||ip.y<0||ip.x>D.W||ip.y>D.H)return;loadSnow(()=>pickAt(ip.x,ip.y))});
-function drawParcel(zoom){if(!parcel)return;cx.save();cx.lineJoin='round';cx.fillStyle='rgba(255,214,64,.22)';cx.strokeStyle='#ffd640';cx.lineWidth=3/zoom*devicePixelRatio;
+function drawParcel(zoom){if(!parcel)return;cx.save();cx.lineJoin='round';cx.fillStyle='rgba(255,214,64,.22)';cx.strokeStyle='#ffd640';cx.lineWidth=3/zoom*DPR;
  cx.shadowColor='rgba(0,0,0,.6)';cx.shadowBlur=4;cx.beginPath();for(const r of parcel.rings)r.forEach((p,i)=>i?cx.lineTo(p[0],p[1]):cx.moveTo(p[0],p[1]));cx.closePath();cx.fill('evenodd');cx.stroke();
- if(parcel.roof){cx.setLineDash([8/zoom*devicePixelRatio,6/zoom*devicePixelRatio]);cx.beginPath();for(const r of parcel.roof)r.forEach((p,i)=>i?cx.lineTo(p[0],p[1]):cx.moveTo(p[0],p[1]));cx.stroke()}cx.restore()}
+ if(parcel.roof){cx.setLineDash([8/zoom*DPR,6/zoom*DPR]);cx.beginPath();for(const r of parcel.roof)r.forEach((p,i)=>i?cx.lineTo(p[0],p[1]):cx.moveTo(p[0],p[1]));cx.stroke()}cx.restore()}
 
 // ---- occlusion: OSM buildings (snow.js outlines + heights) as 3D blocks; anything on the ground behind one is hidden ----
 let OCC=null;const OG=512;
@@ -284,7 +297,7 @@ function hidden(x,y){if(!OCC)return false;const L=OCC.get(Math.floor(x/OG)*4096+
  for(const o of L){if(x<o.x0||x>o.x1||y>o.y1||y<o.y0-o.d)continue;const g=o.g,y2=y+o.d;if(inPoly(g,x,y))continue; // on the footprint itself: leave it
   if(inPoly(g,x,y2))return true;for(let i=0,j=g.length-2;i<g.length;j=i,i+=2){const xi=g[i],xj=g[j];if((xi>x)!==(xj>x)){const yy=g[i+1]+(x-xi)*(g[j+1]-g[i+1])/(xj-xi);if(yy>y&&yy<y2)return true}}}
  return false}
-setTimeout(()=>loadSnow(buildOcc),1500);
+// roof outlines (occlusion + snow) load only once you zoom in, where hiding cars behind buildings matters
 let planes=[],snapT=0;
 const SPAN={A38:80,B74:68,B77:64,B78:60,A35:65,A33:60,B76:48,A32:35,B73:35,E17:26,E19:28,E75:26,CRJ:23,C17:51,C13:40,KC1:44};
 function span(t){t=t||'';for(const k in SPAN)if(t.startsWith(k))return SPAN[k];return /^(C1|C2|PA|SR|BE|M20|DA)/.test(t)?11:t.startsWith('H')||/^(EC|AS3|R44|B06)/.test(t)?10:20}
@@ -299,14 +312,14 @@ function drawPlanes(zoom){if(!document.getElementById('pl').checked)return;const
   const g=proj(lat,lon,gH(lat,lon));const vis=Math.min(altM,1500); // compress altitude so planes stay over the map
   const sky=proj(lat,lon,gH(lat,lon)+vis);if(sky[0]<-300||sky[0]>P.W+300||sky[1]<-300||sky[1]>P.H+300){edge(a,sky,zoom);continue;}
   const g2=proj(lat+Math.cos(tr)*0.001,lon+Math.sin(tr)*0.001/Math.cos(lat*Math.PI/180),gH(lat,lon));const ang=Math.atan2(g2[1]-g[1],g2[0]-g[0]);
-  const L=span(a.t)*P.s;const minL=26/zoom*devicePixelRatio;const S=Math.max(L,minL);
+  const L=span(a.t)*P.s;const minL=26/zoom*DPR;const S=Math.max(L,minL);
   cx.save();cx.translate(g[0],g[1]);cx.rotate(ang);cx.fillStyle='rgba(0,0,0,.18)';plane(S);cx.restore();
-  cx.save();cx.translate(sky[0],sky[1]);cx.rotate(ang);cx.fillStyle='#f4f2ec';cx.strokeStyle='rgba(40,40,50,.6)';cx.lineWidth=1.2/zoom*devicePixelRatio;plane(S,true);cx.restore();
-  cx.fillStyle='rgba(245,240,228,.9)';const fs=12/zoom*devicePixelRatio;cx.font=fs+'px -apple-system,sans-serif';
+  cx.save();cx.translate(sky[0],sky[1]);cx.rotate(ang);cx.fillStyle='#f4f2ec';cx.strokeStyle='rgba(40,40,50,.6)';cx.lineWidth=1.2/zoom*DPR;plane(S,true);cx.restore();
+  cx.fillStyle='rgba(245,240,228,.9)';const fs=12/zoom*DPR;cx.font=fs+'px -apple-system,sans-serif';
   cx.fillText(((a.flight||a.r||'').trim()||a.hex)+' · '+Math.round((a.alt_baro||0)/100)*100+' ft',sky[0]+S*.6,sky[1]-S*.4)}}
 function edge(a,sky,zoom){const cxm=P.W/2,cym=P.H/2,dx=sky[0]-cxm,dy=sky[1]-cym;const k=Math.min((P.W/2-40/zoom)/Math.abs(dx||1e-9),(P.H/2-40/zoom)/Math.abs(dy||1e-9));
- const x=cxm+dx*k,y=cym+dy*k,ang=Math.atan2(dy,dx),r=7/zoom*devicePixelRatio;cx.save();cx.translate(x,y);cx.rotate(ang);cx.fillStyle='rgba(245,240,228,.85)';cx.beginPath();cx.moveTo(r,0);cx.lineTo(-r,-r*.7);cx.lineTo(-r,r*.7);cx.closePath();cx.fill();cx.restore();
- const km=Math.hypot(dx,dy)/P.s/1000;cx.fillStyle='rgba(245,240,228,.85)';cx.font=(11/zoom*devicePixelRatio)+'px -apple-system,sans-serif';cx.textAlign=dx>0?'right':'left';
+ const x=cxm+dx*k,y=cym+dy*k,ang=Math.atan2(dy,dx),r=7/zoom*DPR;cx.save();cx.translate(x,y);cx.rotate(ang);cx.fillStyle='rgba(245,240,228,.85)';cx.beginPath();cx.moveTo(r,0);cx.lineTo(-r,-r*.7);cx.lineTo(-r,r*.7);cx.closePath();cx.fill();cx.restore();
+ const km=Math.hypot(dx,dy)/P.s/1000;cx.fillStyle='rgba(245,240,228,.85)';cx.font=(11/zoom*DPR)+'px -apple-system,sans-serif';cx.textAlign=dx>0?'right':'left';
  cx.fillText('✈ '+((a.flight||'').trim()||a.r||a.hex)+' '+km.toFixed(0)+' km',x-Math.cos(ang)*r*2,y-Math.sin(ang)*r*2-r);cx.textAlign='left'}
 function plane(S,st){cx.beginPath();cx.moveTo(S*.5,0);cx.lineTo(S*.15,-S*.06);cx.lineTo(0,-S*.5);cx.lineTo(-S*.1,-S*.5);cx.lineTo(-S*.05,-S*.06);cx.lineTo(-S*.38,-S*.05);cx.lineTo(-S*.48,-S*.2);cx.lineTo(-S*.52,-S*.2);cx.lineTo(-S*.48,0);
  cx.lineTo(-S*.52,S*.2);cx.lineTo(-S*.48,S*.2);cx.lineTo(-S*.38,S*.05);cx.lineTo(-S*.05,S*.06);cx.lineTo(-S*.1,S*.5);cx.lineTo(0,S*.5);cx.lineTo(S*.15,S*.06);cx.closePath();cx.fill();if(st)cx.stroke()}
@@ -343,12 +356,12 @@ async function loadBuses(){try{const r=await fetch('https://myvalleystops.wrtaon
  document.getElementById('bc').textContent='('+n+' on the map now)'}catch(e){document.getElementById('bc').textContent='(feed offline)'}}
 loadBuses();setInterval(loadBuses,BUSPOLL);
 function drawBuses(zoom){const now=performance.now();
- if(document.getElementById('br').checked){cx.lineWidth=Math.max(3*PXM,2.5/zoom*devicePixelRatio);cx.globalAlpha=.55;
+ if(document.getElementById('br').checked){cx.lineWidth=Math.max(3*PXM,2.5/zoom*DPR);cx.globalAlpha=.55;
   for(const rid in WR.routes){cx.strokeStyle=WR.routes[rid].c;for(const sid of WR.routes[rid].s){const S=RS[sid];if(!S)continue;cx.beginPath();S.p.forEach((q,i)=>i?cx.lineTo(q[0],q[1]):cx.moveTo(q[0],q[1]));cx.stroke()}}cx.globalAlpha=1}
  if(!document.getElementById('bu').checked)return;const night=document.getElementById('lt').checked&&sunAlt<-4;
  for(const id in buses){const b=buses[id];const [x,y,a]=busPos(b,now);if(x<-50||y<-50||x>D.W+50||y>D.H+50||hidden(x,y))continue;const R=WR.routes[b.rid]||{n:b.rid,c:'#2c4a78'};
   if(!DPM){const a1=proj(P.lat,P.lon,P.h),b1=proj(P.lat,P.lon,P.h+10);DPM=(a1[1]-b1[1])/10||PXM*.7}
-  const L=Math.max(12.2*PXM,14/zoom*devicePixelRatio),w=L*.213,H=3.2*DPM*L/(12.2*PXM),c=Math.cos(a),s=Math.sin(a);
+  const L=Math.max(12.2*PXM,14/zoom*DPR),w=L*.213,H=3.2*DPM*L/(12.2*PXM),c=Math.cos(a),s=Math.sin(a);
   const f=(u,v,h)=>[x+u*c-v*s,y+u*s+v*c-(h||0)];const U=L/2,V=w/2,C=[[-U,-V],[U,-V],[U,V],[-U,V]];
   const poly=(pts,col)=>{cx.fillStyle=col;cx.beginPath();pts.forEach((q,k)=>k?cx.lineTo(q[0],q[1]):cx.moveTo(q[0],q[1]));cx.closePath();cx.fill()};
   const band=(A,B,h0,h1,col)=>poly([f(A[0],A[1],h0*H),f(B[0],B[1],h0*H),f(B[0],B[1],h1*H),f(A[0],A[1],h1*H)],col);
@@ -359,35 +372,83 @@ function drawBuses(zoom){const now=performance.now();
    else{band(A,B,.2,.34,R.c);const a0=A[0]<B[0]?A:B,b0=A[0]<B[0]?B:A;band([a0[0]+L*.04,a0[1]],[b0[0]-L*.1,b0[1]],.48,.86,night?'#8a7440':'#2b3742')}}
   const top=C.map(q=>f(q[0],q[1],H));poly(top,'#f6f7f8');cx.strokeStyle='rgba(0,0,0,.18)';cx.lineWidth=Math.max(.5,w*.03);cx.stroke();
   poly([f(-U*.55,-V*.55,H),f(-U*.05,-V*.55,H),f(-U*.05,V*.55,H),f(-U*.55,V*.55,H)],'#c4c9ce');poly([f(U*.55,-V*.3,H),f(U*.85,-V*.3,H),f(U*.85,V*.3,H),f(U*.55,V*.3,H)],R.c);
-  if(12.2*PXM*zoom/devicePixelRatio<30)continue;
-  const fs=11/zoom*devicePixelRatio,r=fs*.85,by=Math.min(...top.map(q=>q[1]))-r*1.3;cx.fillStyle=R.c;cx.beginPath();cx.arc(x,by,r,0,7);cx.fill();cx.strokeStyle='#fff';cx.lineWidth=1.2/zoom*devicePixelRatio;cx.stroke();
+  if(12.2*PXM*zoom/DPR<30)continue;
+  const fs=11/zoom*DPR,r=fs*.85,by=Math.min(...top.map(q=>q[1]))-r*1.3;cx.fillStyle=R.c;cx.beginPath();cx.arc(x,by,r,0,7);cx.fill();cx.strokeStyle='#fff';cx.lineWidth=1.2/zoom*DPR;cx.stroke();
   cx.fillStyle='#fff';cx.font='bold '+fs+'px -apple-system,sans-serif';cx.textAlign='center';cx.textBaseline='middle';cx.fillText(R.n,x,by);cx.textAlign='left';cx.textBaseline='alphabetic'}}
+
+
+// ---- freight trains: simulated on the real OSM main lines (no free live feed exists), gates stop cars at level crossings ----
+let RL=null,XR={};const trains=[];
+(()=>{const sc=document.createElement('script');sc.src='rail.js?v=1';sc.onload=()=>{RL=RAIL.lines.map(l=>{const len=[0];for(let i=1;i<l.p.length;i++)len.push(len[i-1]+Math.hypot(l.p[i][0]-l.p[i-1][0],l.p[i][1]-l.p[i-1][1]));return{...l,len,L:len[len.length-1]}});
+ const byOi={};roads.forEach((r,i)=>byOi[r.oi]=i);for(const x of RAIL.x){const ri=byOi[x.oi];if(ri==null)continue;x.on=0;(XR[ri]=XR[ri]||[]).push(x)}
+ for(let k=0;k<2;k++)spawnTrain(true)};document.head.appendChild(sc)})();
+function lineAt(l,d){let lo=1,hi=l.len.length-1;while(lo<hi){const m=(lo+hi)>>1;if(l.len[m]<d)lo=m+1;else hi=m}const a=l.p[lo-1],b=l.p[lo],t=(d-l.len[lo-1])/((l.len[lo]-l.len[lo-1])||1);return[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,Math.atan2(b[1]-a[1],b[0]-a[0])]}
+const LOCO={csx:['#1f3a6b','#f2c230'],ns:['#1b1b1b','#e9e9e9'],ys:['#7a1d1d','#e0e0e0']};
+const CARS=[['#7b3b2a',15.5,4.6],['#2f2f31',17,4],['#1d1e20',18,4.6],['#5c4a3a',16,3],['#9aa0a6',27,5.4],['#a33b2b',16,4.6],['#2c5d8f',16,4.6],['#c9c3b6',16,4.6]];
+function spawnTrain(mid){if(!RL)return;const opts=RL.filter(l=>l.L>2500*PXM);if(!opts.length)return;const li=RL.indexOf(opts[Math.random()*opts.length|0]),l=RL[li];
+ const op=/CSX/.test(l.n)?'csx':/Norfolk/.test(l.n)?'ns':'ys',nl=1+(Math.random()<.6),nc=12+Math.random()*38|0,cons=[];
+ for(let i=0;i<nl;i++)cons.push({len:22*PXM,loco:LOCO[op],h:4.6});const kind=Math.random()*CARS.length|0;
+ for(let i=0;i<nc;i++){const c=CARS[Math.random()<.65?kind:Math.random()*CARS.length|0];cons.push({len:c[1]*PXM,c:c[0],h:c[2]})}
+ const tot=cons.reduce((a,c)=>a+c.len+1*PXM,0),dir=Math.random()<.5?1:-1;
+ trains.push({li,dir,head:mid?l.L*(.25+Math.random()*.5):dir>0?-5*PXM:l.L+5*PXM,sp:(8+Math.random()*5)*PXM,cons,tot})}
+let nextTrain=0;
+function drawTrains(zoom,dt,t){const on=document.getElementById('tn').checked&&RL;for(const x of (window.RAIL&&RAIL.x)||[])x.on=0;if(!on)return;
+ if(t>nextTrain&&trains.length<Math.max(1,Math.round(3*Q))){if(nextTrain)spawnTrain(false);nextTrain=t+60000+Math.random()*120000}
+ const night=document.getElementById('lt').checked&&sunAlt<-4;if(!DPM){const a1=proj(P.lat,P.lon,P.h),b1=proj(P.lat,P.lon,P.h+10);DPM=(a1[1]-b1[1])/10||PXM*.7}
+ for(let i=trains.length-1;i>=0;i--){const T=trains[i],l=RL[T.li];T.head+=T.sp*dt*T.dir;
+  if(T.dir>0?T.head-T.tot>l.L+10*PXM:T.head+T.tot<-10*PXM){trains.splice(i,1);continue}
+  for(const x of RAIL.x)if(x.li===T.li){const rel=(x.s-T.head)*T.dir;if(rel<250*PXM&&rel>-(T.tot+15*PXM))x.on=1}
+  const tiny=12*PXM*zoom<4;
+  if(tiny){cx.lineWidth=Math.max(3.2*PXM,2.2/zoom*DPR);cx.lineCap='butt';let off=0;for(const c of T.cons){const s0=T.head-T.dir*off,s1=T.head-T.dir*(off+c.len);off+=c.len+PXM;
+    const a=Math.max(0,Math.min(l.L,Math.min(s0,s1))),b=Math.max(0,Math.min(l.L,Math.max(s0,s1)));if(b-a<1)continue;const p=lineAt(l,a),q=lineAt(l,b);cx.strokeStyle=c.loco?c.loco[1]:c.c;cx.beginPath();cx.moveTo(p[0],p[1]);cx.lineTo(q[0],q[1]);cx.stroke()}continue}
+  let off=0;for(const c of T.cons){const sc=T.head-T.dir*(off+c.len/2);off+=c.len+PXM;if(sc<0||sc>l.L)continue;let [x,y,a]=lineAt(l,sc);if(T.dir<0)a+=Math.PI;if(hidden(x,y))continue;
+   const L=c.len,w=3.1*PXM,H=c.h*DPM,co=Math.cos(a),si=Math.sin(a),f=(u,v,h)=>[x+u*co-v*si,y+u*si+v*co-(h||0)],U=L/2,V=w/2,C=[[-U,-V],[U,-V],[U,V],[-U,V]];
+   const poly=(pts,col)=>{cx.fillStyle=col;cx.beginPath();pts.forEach((q,k)=>k?cx.lineTo(q[0],q[1]):cx.moveTo(q[0],q[1]));cx.closePath();cx.fill()};
+   poly(C.map(q=>{const g=f(q[0],q[1]);return[g[0]+H*.35,g[1]+H*.15]}),'rgba(0,0,0,.3)');
+   const body=c.loco?c.loco[0]:c.c;
+   for(let k=0;k<4;k++){const A=C[k],B=C[(k+1)%4],m=f((A[0]+B[0])/2,(A[1]+B[1])/2);if(m[1]-y<=1e-6)continue;const end=A[0]===B[0];
+    poly([f(A[0],A[1],0),f(B[0],B[1],0),f(B[0],B[1],H),f(A[0],A[1],H)],end?'#222':body);cx.fillStyle='rgba(0,0,0,'+(end?.25:.12)+')';cx.fill();
+    if(c.loco&&!end)poly([f(A[0],A[1],H*.35),f(B[0],B[1],H*.35),f(B[0],B[1],H*.48),f(A[0],A[1],H*.48)],c.loco[1])}
+   poly(C.map(q=>f(q[0],q[1],H)),body);
+   if(c.loco){poly([f(U*.55,-V*.8,H),f(U*.95,-V*.8,H),f(U*.95,V*.8,H),f(U*.55,V*.8,H)],c.loco[1]);
+    if(night&&off<=c.len+PXM*1.5){const g=f(U,0,H*.5);const gr=cx.createRadialGradient(g[0],g[1],0,g[0],g[1],14*PXM);gr.addColorStop(0,'rgba(255,245,210,.55)');gr.addColorStop(1,'rgba(255,245,210,0)');cx.fillStyle=gr;cx.fillRect(g[0]-14*PXM,g[1]-14*PXM,28*PXM,28*PXM)}}
+   else{cx.strokeStyle='rgba(0,0,0,.25)';cx.lineWidth=.6*PXM*.3;cx.beginPath();const tp=C.map(q=>f(q[0],q[1],H));tp.forEach((q,k)=>k?cx.lineTo(q[0],q[1]):cx.moveTo(q[0],q[1]));cx.closePath();cx.stroke()}}}
+ // crossing lights flash while the gates are down
+ if(12*PXM*zoom>=4&&Math.floor(t/500)%2)for(const x of RAIL.x){if(!x.on)continue;cx.fillStyle='#ff3b2f';cx.beginPath();cx.arc(x.x-2*PXM,x.y-3*DPM,.9*PXM,0,7);cx.arc(x.x+2*PXM,x.y-3*DPM,.9*PXM,0,7);cx.fill()}}
 
 // ---- draw ----
 let last=performance.now();
-function frame(t){const dt=Math.min(.1,(t-last)/1000);last=t;
+function frame(t){const raw=t-last,dt=Math.min(.1,raw/1000);last=t;
+ if(raw<250){ema=ema*.95+raw*.05;if(ema>34){slowT+=raw;fastT=0}else if(ema<20){fastT+=raw;slowT=0}else{slowT=fastT=0}
+  if(slowT>2500&&Q>.35){Q=Math.max(.35,Q-.15);slowT=0}if(fastT>6000&&Q<1){Q=Math.min(1,Q+.1);fastT=0}}
  cx.setTransform(1,0,0,1,0,0);cx.clearRect(0,0,cv.width,cv.height);
- const vp=v.viewport,zoom=vp.viewportToImageZoom(vp.getZoom(true))*devicePixelRatio;
+ const vp=v.viewport,zoom=vp.viewportToImageZoom(vp.getZoom(true))*DPR;
  const o=vp.imageToViewerElementCoordinates(new OpenSeadragon.Point(0,0));
- cx.setTransform(zoom,0,0,zoom,o.x*devicePixelRatio,o.y*devicePixelRatio);cx.save();cx.beginPath();cx.rect(0,0,D.W,D.H);cx.clip();
+ cx.setTransform(zoom,0,0,zoom,o.x*DPR,o.y*DPR);cx.save();cx.beginPath();cx.rect(0,0,D.W,D.H);cx.clip();
+ if(!SB&&!snowLoading&&zoom>.25)loadSnow();
  drawSnow(zoom);
  if(document.getElementById('rd').checked){cx.strokeStyle='rgba(238,93,74,.7)';cx.lineWidth=3/zoom;roads.forEach(r=>{cx.beginPath();r.p.forEach((p,i)=>i?cx.lineTo(p[0],p[1]):cx.moveTo(p[0],p[1]));cx.stroke()})}
  const traffic=document.getElementById('tr').checked;
  if(traffic){while(cars.length<target())cars.push(spawn());if(cars.length>target()+5)cars.pop();
   const night=document.getElementById('lt').checked&&sunAlt<-4;
+  const BR=new Map();for(const c of cars){let L=BR.get(c.ri);if(!L)BR.set(c.ri,L=[]);L.push(c)}
+  const vb=v.viewport.viewportToImageRectangle(v.viewport.getBounds(true)),VX0=vb.x-60,VY0=vb.y-60,VX1=vb.x+vb.width+60,VY1=vb.y+vb.height+60,tiny=5*PXM*zoom<3;
   for(const c of cars){const r=roads[c.ri];let stop=false;const [x,y,a]=at(r,c.d);
-   for(const s of sigs){const dx=s.p[0]-x,dy=s.p[1]-y,dist=Math.hypot(dx,dy);if(dist<6*PXM&&dist>1.5*PXM){const ahead=(dx*Math.cos(a)+dy*Math.sin(a))*c.dir>0;if(ahead&&red(s,t,a)){stop=true;break}}}
-   for(const o2 of cars){if(o2===c||o2.ri!==c.ri||o2.dir!==c.dir)continue;const gap=(o2.d-c.d)*c.dir;if(gap>0&&gap<c.len+2*PXM){stop=true;break}}
+   const xs=XR[c.ri];if(xs)for(const X of xs){if(!X.on)continue;const dd=(X.d-c.d)*c.dir;if(dd>1.5*PXM&&dd<14*PXM){stop=true;break}}
+   for(const s of r.sg){const dx=s.p[0]-x,dy=s.p[1]-y,dist=Math.hypot(dx,dy);if(dist<6*PXM&&dist>1.5*PXM){const ahead=(dx*Math.cos(a)+dy*Math.sin(a))*c.dir>0;if(ahead&&red(s,t,a)){stop=true;break}}}
+   for(const o2 of BR.get(c.ri)){if(o2===c||o2.dir!==c.dir)continue;const gap=(o2.d-c.d)*c.dir;if(gap>0&&gap<c.len+2*PXM){stop=true;break}}
    if(!c.nx)pickNext(c);const toEnd=c.dir>0?r.L-c.d:c.d;let lim=c.max;
    if(c.nx.turn>0.6&&toEnd<25*PXM)lim=Math.min(lim,(c.nx.turn>1.2?4.5:7)*PXM); // slow down for turns
    if(c.nx.dead&&toEnd<15*PXM)lim=Math.min(lim,3*PXM);
    if(endStop[c.ri+':'+(c.dir>0?1:0)]&&!c.stopped){if(toEnd<20*PXM)lim=Math.min(lim,Math.max(0,toEnd-1.5*PXM)*1.2);if(toEnd<2.5*PXM&&c.sp<.6*PXM){c.wait+=dt;if(c.wait>1.3)c.stopped=1}}
    // car following across the next intersection too
-   if(!stop&&c.nx.i!=null&&toEnd<10*PXM)for(const o2 of cars){if(o2.ri===c.nx.i&&o2.dir===c.nx.dir){const gap=toEnd+(o2.dir>0?o2.d:roads[o2.ri].L-o2.d);if(gap<c.len+3*PXM){stop=true;break}}}
+   if(!stop&&c.nx.i!=null&&toEnd<10*PXM)for(const o2 of (BR.get(c.nx.i)||[])){if(o2.dir===c.nx.dir){const gap=toEnd+(o2.dir>0?o2.d:roads[o2.ri].L-o2.d);if(gap<c.len+3*PXM){stop=true;break}}}
    c.sp+=((stop?0:lim)-c.sp)*Math.min(1,dt*(stop||lim<c.sp?3.5:1.2));c.d+=c.sp*dt*c.dir;
    if(c.d>r.L||c.d<0){c.d=Math.max(0,Math.min(r.L,c.d));nextRoad(c)}
    const [X,Y,A]=at(roads[c.ri],c.d);const ang=A+(c.dir<0?Math.PI:0);
    const side=(roads[c.ri].o?0:1.6*PXM);const ox=Math.cos(ang+Math.PI/2)*side,oy=Math.sin(ang+Math.PI/2)*side;
+   if(X<VX0||X>VX1||Y<VY0||Y>VY1)continue;
+   if(tiny){cx.fillStyle=c.big?'#f4f1ea':c.c;const L=(c.big?c.len*1.8:c.len)*1.4;cx.fillRect(X+ox-L/2,Y+oy-L/2,L,L);if(night){cx.fillStyle='rgba(255,236,180,.9)';cx.fillRect(X+ox-L*.4,Y+oy-L*.4,L*.8,L*.8)}continue}
    if(OCC&&hidden(X+ox,Y+oy))continue;
    cx.save();cx.translate(X+ox,Y+oy);cx.rotate(ang);const L=c.big?c.len*1.8:c.len,w=1.9*PXM;
    cx.fillStyle='rgba(0,0,0,.35)';cx.fillRect(-L/2+2,-w/2+3,L,w);
@@ -398,9 +459,9 @@ function frame(t){const dt=Math.min(.1,(t-last)/1000);last=t;
     cx.fillStyle='rgba(255,40,30,.9)';cx.fillRect(-L/2-1,-w/2,2,3);cx.fillRect(-L/2-1,w/2-3,2,3)}
    if(stop&&c.sp<1){cx.fillStyle='rgba(255,40,30,.9)';cx.fillRect(-L/2-1,-w/2,2,3);cx.fillRect(-L/2-1,w/2-3,2,3)}
    cx.restore()}}
- drawVac(zoom);drawParcel(zoom);drawLamps(zoom,t);drawBuses(zoom);
+ drawTrains(zoom,dt,t);drawVac(zoom);drawParcel(zoom);drawLamps(zoom,t);drawBuses(zoom);
  // signals
- if(document.getElementById('sg').checked)for(const s of sigs){const ns=red(s,t,Math.PI/2);cx.fillStyle=ns?'#e33':'#3d3';cx.beginPath();cx.arc(s.p[0],s.p[1],2.5/zoom*devicePixelRatio,0,7);cx.fill()}
+ if(document.getElementById('sg').checked)for(const s of sigs){const ns=red(s,t,Math.PI/2);cx.fillStyle=ns?'#e33':'#3d3';cx.beginPath();cx.arc(s.p[0],s.p[1],2.5/zoom*DPR,0,7);cx.fill()}
  cx.restore();drawPlanes(zoom);
  // precipitation (screen space)
  if(document.getElementById('lt').checked&&(W.rain>0||(W.code>=51&&W.code<=99))){cx.setTransform(1,0,0,1,0,0);const snow=W.code>=71&&W.code<=77;
